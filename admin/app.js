@@ -174,6 +174,7 @@ const NAV = [
             { id: 'roles', label: 'Roles & Permissions', glyph: '★', placeholder: true },
             { id: 'rooms', label: 'Rooms', glyph: '◈' },
             { id: 'invites', label: 'Invites', glyph: '✉' },
+            { id: 'guided', label: 'Guided accounts', glyph: '♡' },
         ],
     },
     {
@@ -545,6 +546,52 @@ function invitesView() {
     </div>`;
 }
 
+// Guided accounts: somebody (a child, usually) who can reach exactly one person on this
+// server, their guardian, and whom nobody else can see. Made here rather than by invite,
+// because the account has no password anybody knows: it signs in with a one-time link,
+// which is shown once, right here, after creating it or asking for a new one.
+function guidedView() {
+    const rows = state.data?.accounts ?? [];
+    const fresh = state.guidedLink;
+    const selected = rows.find((r) => r.id === state.selected);
+    return `
+    <div class="card" style="margin-bottom:16px">
+      <h3>New guided account</h3>
+      <form id="guidedForm" style="display:grid;grid-template-columns:repeat(3,1fr) auto;gap:10px;align-items:end">
+        <div class="field" style="margin:0"><label>Guardian (username)</label><input name="guardian" required placeholder="Who they can talk to"></div>
+        <div class="field" style="margin:0"><label>Username</label><input name="username" required></div>
+        <div class="field" style="margin:0"><label>Display name</label><input name="displayName"></div>
+        <button class="btn primary" type="submit">Create</button>
+      </form>
+    </div>
+    ${fresh ? `<div class="card" style="margin-bottom:16px">
+      <h3>Setup link for ${esc(fresh.name)}, shown once</h3>
+      <div class="mono" style="word-break:break-all;user-select:all">${esc(fresh.link)}</div>
+      <div class="sub">Code ${esc(fresh.code)}: works once, until ${esc(fmtWhen(fresh.expiresAt))}. Open it on their iPhone in Safari.</div>
+      <div style="margin-top:10px"><button class="btn small" data-guided-copy>Copy link</button></div>
+    </div>` : ''}
+    <div class="grid-wrap">
+      <table class="grid">
+        <thead><tr><th>Account</th><th>Talks only to</th><th>Online</th><th>Signed-in devices</th><th>Ringing devices</th><th>Unused link</th></tr></thead>
+        <tbody>
+          ${rows.length ? rows.map((r) => `<tr data-guided="${esc(r.id)}" class="${state.selected === r.id ? 'selected' : ''}">
+              <td><b>${esc(r.displayName)}</b> <span class="mono">${esc(r.username)}</span></td>
+              <td>${esc(r.guardian.displayName)} <span class="mono">${esc(r.guardian.username)}</span></td>
+              <td class="${r.online ? 'state-live' : 'state-offline'}">${r.online ? 'online' : 'offline'}</td>
+              <td class="mono">${r.sessions}</td>
+              <td class="mono">${r.devices}</td>
+              <td class="mono">${r.linkExpiresAt ? `until ${esc(fmtWhen(r.linkExpiresAt))}` : '—'}</td>
+            </tr>`).join('') : '<tr><td colspan="6" class="empty">No guided accounts.</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+    <div class="actions">
+      <button class="btn" data-guided-link ${selected ? '' : 'disabled'}>New setup link</button>
+      <button class="btn" data-guided-signout ${selected ? '' : 'disabled'}>Sign out everywhere</button>
+      <button class="btn danger" data-guided-delete ${selected ? '' : 'disabled'}>Delete</button>
+    </div>`;
+}
+
 function auditView() {
     const rows = state.data?.entries ?? [];
     return `
@@ -790,6 +837,9 @@ async function loadView() {
         case 'invites':
             state.data = await api('/api/invites');
             break;
+        case 'guided':
+            state.data = await api('/api/admin/guided');
+            break;
         case 'audit':
             state.data = await api('/api/admin/audit');
             break;
@@ -832,6 +882,7 @@ const VIEWS = {
     members: membersView,
     rooms: roomsView,
     invites: invitesView,
+    guided: guidedView,
     audit: auditView,
     modules: modulesView,
     settings: settingsView,
@@ -841,7 +892,7 @@ const VIEWS = {
 
 const TITLES = {
     overview: 'Overview', database: 'Database', members: 'Members', rooms: 'Rooms',
-    invites: 'Invites', audit: 'Audit Log', modules: 'Modules', settings: 'Settings',
+    invites: 'Invites', guided: 'Guided accounts', audit: 'Audit Log', modules: 'Modules', settings: 'Settings',
     logs: 'Logs', sounds: 'Sounds', roles: 'Roles & Permissions', timeouts: 'Timeouts',
     bugreports: 'Bug Reports', bubbles: 'Bubbles', diagnostics: 'Diagnostics',
 };
@@ -991,6 +1042,55 @@ function wire() {
                 method: 'POST', body: { isAdmin: !m.isAdmin },
             });
             toast(m.isAdmin ? 'Administrator access removed' : 'Administrator access granted', 'ok');
+            go();
+        } catch (err) { toast(err.message, 'bad'); }
+    });
+
+    document.querySelectorAll('[data-guided]').forEach((el) => el.addEventListener('click', () => {
+        state.selected = el.dataset.guided;
+        render();
+    }));
+    $('#guidedForm')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = new FormData(e.target);
+        try {
+            const r = await api('/api/admin/guided', {
+                method: 'POST',
+                body: { guardian: f.get('guardian'), username: f.get('username'), displayName: f.get('displayName') || undefined },
+            });
+            state.guidedLink = { name: r.account.displayName, link: r.link, code: r.code, expiresAt: r.expiresAt };
+            toast('Guided account created', 'ok');
+            go();
+        } catch (err) { toast(err.message, 'bad'); }
+    });
+    $('[data-guided-copy]')?.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(state.guidedLink.link); toast('Link copied', 'ok'); }
+        catch { toast('Copy failed: select the link and copy it by hand', 'bad'); }
+    });
+    $('[data-guided-link]')?.addEventListener('click', async () => {
+        const row = state.data.accounts.find((a) => a.id === state.selected);
+        try {
+            const r = await api(`/api/admin/guided/${state.selected}/link`, { method: 'POST' });
+            state.guidedLink = { name: row.displayName, link: r.link, code: r.code, expiresAt: r.expiresAt };
+            toast('New link made; the old one no longer works', 'ok');
+            go();
+        } catch (err) { toast(err.message, 'bad'); }
+    });
+    $('[data-guided-signout]')?.addEventListener('click', async () => {
+        if (!confirm('Sign this account out on every device? Its phone stops ringing until it gets a new setup link.')) return;
+        try {
+            await api(`/api/admin/guided/${state.selected}/sign-out`, { method: 'POST' });
+            toast('Signed out everywhere', 'ok');
+            go();
+        } catch (err) { toast(err.message, 'bad'); }
+    });
+    $('[data-guided-delete]')?.addEventListener('click', async () => {
+        if (!confirm('Delete this account? It is signed out everywhere and cannot sign in again. This cannot be undone.')) return;
+        try {
+            await api(`/api/admin/guided/${state.selected}`, { method: 'DELETE' });
+            toast('Deleted', 'ok');
+            state.selected = null;
+            state.guidedLink = null;
             go();
         } catch (err) { toast(err.message, 'bad'); }
     });

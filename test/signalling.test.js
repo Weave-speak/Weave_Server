@@ -293,6 +293,10 @@ test('a rebuilt recv transport can still consume — the "we cannot hear each ot
     const reply = await listener.expect('error');
     assert.equal(reply.code, 'no_producer',
         'the rebuilt transport is usable; the only thing missing is the producer');
+    // And it says WHICH stream it refused. A client asks for a share's picture and its audio
+    // at once; a refusal that names nothing was taken by the wrong waiter, and a share with
+    // no audio then never showed its picture.
+    assert.deepEqual(reply.detail, { for: 'consume', cid: speakerJoined.self.cid, slot: 'audio' });
 });
 
 test('peers in a channel are told when someone joins and leaves', async (t) => {

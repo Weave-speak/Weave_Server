@@ -47,13 +47,20 @@ const ROLE_GATES = Object.freeze({
  *   the session carried when it joined — which is what it always did, and why a demotion
  *   used to leave somebody moving and muting people until their next reconnect.
  */
-export function createWsServer({ registry, log, config, onDisconnect, rolesOf = null }) {
+export function createWsServer({ registry, log, config, onDisconnect, rolesOf = null, guided = null }) {
     const wss = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 });
     const sockets = new Set();
 
+    // Every frame passes the guided-account mask on its way out, per recipient (see
+    // core/guided). Without guided accounts on the server it hands the payload straight back.
+    const mask = (ws, type, payload) =>
+        (guided && ws.session ? guided.outbound(ws.session.userId, type, payload) : payload);
+
     function send(ws, type, payload = {}) {
         if (ws.readyState !== ws.OPEN) return false;
-        ws.send(JSON.stringify({ type, ...payload }));
+        const visible = mask(ws, type, payload);
+        if (visible === null) return false;
+        ws.send(JSON.stringify({ type, ...visible }));
         return true;
     }
 
@@ -70,12 +77,22 @@ export function createWsServer({ registry, log, config, onDisconnect, rolesOf = 
     /** Send to every socket for which `predicate` holds. */
     function broadcast(type, payload, predicate = () => true) {
         let sent = 0;
+        // Serialised once for everybody the mask leaves alone, which is everybody on a
+        // server without guided accounts.
+        let shared = null;
         for (const ws of sockets) {
             // A superseded socket still answers to its peer's cid for the moment it takes
             // to close, so every peer-shaped predicate would happily match it twice.
             if (ws.superseded) continue;
             if (ws.readyState === ws.OPEN && predicate(ws)) {
-                ws.send(JSON.stringify({ type, ...payload }));
+                const visible = mask(ws, type, payload);
+                if (visible === null) continue;
+                if (visible === payload) {
+                    shared ??= JSON.stringify({ type, ...payload });
+                    ws.send(shared);
+                } else {
+                    ws.send(JSON.stringify({ type, ...visible }));
+                }
                 sent += 1;
             }
         }
@@ -132,6 +149,14 @@ export function createWsServer({ registry, log, config, onDisconnect, rolesOf = 
 
             if (entry.auth !== 'none' && !ws.session) {
                 fail(ws, 'unauthenticated', 'Join before sending this.');
+                return;
+            }
+            // A guided account may send only what a one-person conversation needs. Checked
+            // before the role gates and before any handler, so a module added later is
+            // refused to it by default rather than by remembering to.
+            const bareType = entry.owner === 'core' ? msg.type : msg.type.slice(entry.owner.length + 1);
+            if (guided && ws.session && !guided.allowInbound(ws.session, entry.owner, bareType)) {
+                fail(ws, 'forbidden', 'This account cannot do that.');
                 return;
             }
             const gate = ROLE_GATES[entry.auth];

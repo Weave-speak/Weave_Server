@@ -95,6 +95,7 @@ export function registerCoreWsHandlers({
     // Injected so the sweep that lifts an expired mute runs the SAME code as the handler
     // that applies one. Defaulted so a test can register handlers without wiring it.
     applyForceMute = createEnforcer({ peers, ws: wsServer }),
+    guided = null,
 }) {
     /**
      * Announce a peer to every OTHER connection, masked per recipient: members of a
@@ -160,10 +161,20 @@ export function registerCoreWsHandlers({
         let requested = msg.channelId ? getChannel(db, msg.channelId) : null;
         if (requested?.private && !isMember(db, requested.id, session.userId)) requested = null;
         const wantRoom = msg.autoJoin !== false;
-        let channel = wantRoom
-            ? ((requested && requested.kind !== 'text' ? requested : null) ?? defaultChannel(db))
-            : null;
-        if (wantRoom && !channel) {
+        // A guided account never lands in a room of the server's: only back into a call it
+        // is a member of, otherwise nowhere — standing nowhere is how it reads its one
+        // conversation. Not even the default room, or the first thing it would see is a
+        // roomful of strangers.
+        const guidedJoin = Boolean(guided?.isGuided(session.userId));
+        let channel;
+        if (guidedJoin) {
+            channel = requested && guided.mayStandIn(session.userId, requested, true) ? requested : null;
+        } else {
+            channel = wantRoom
+                ? ((requested && requested.kind !== 'text' ? requested : null) ?? defaultChannel(db))
+                : null;
+        }
+        if (wantRoom && !channel && !guidedJoin) {
             return fail(ws, 'no_channels', 'This server has no channels configured.');
         }
 
@@ -239,7 +250,7 @@ export function registerCoreWsHandlers({
         // conversation and it joins that conversation. A call included — one ends the
         // moment its room is down to one, so joining the default room instead would hang
         // up on the other side. Not the away room: opening an app is not being idle.
-        if (channel && msg.reconnect !== true) {
+        if (channel && msg.reconnect !== true && !guidedJoin) {
             const heard = peers.forUser(session.userId).find((p) => p.channelId !== null);
             const room = heard ? getChannel(db, heard.channelId) : null;
             if (room && room.kind !== 'text' && room.kind !== 'afk') channel = room;
@@ -604,11 +615,16 @@ export function registerCoreWsHandlers({
     // ── consuming ────────────────────────────────────────────────────────────
     registry.register('core', 'consume', async ({ ws, msg, send, fail }) => {
         const peer = peers.get(ws.cid);
+        // Every refusal names the stream it refuses. A client asks for several at once — a
+        // screen and its audio, say — and the refusals all arrive as plain `error` frames;
+        // without this one, the refusal of a share's missing audio was taken by the wait for
+        // its picture, which then gave up on a picture that arrived a moment later.
+        const about = { for: 'consume', cid: msg.cid, slot: msg.slot };
         const transport = liveTransport(peer, 'recv');
-        if (!transport) return fail(ws, 'no_transport', 'Create a recv transport first.');
+        if (!transport) return fail(ws, 'no_transport', 'Create a recv transport first.', about);
 
         const target = peers.get(msg.cid);
-        if (!target) return fail(ws, 'no_peer', 'That person is no longer connected.');
+        if (!target) return fail(ws, 'no_peer', 'That person is no longer connected.', about);
 
         // You never receive your own stream. A streamer who consumed their own screen-audio
         // would hear their share played back — and because that capture is the machine's
@@ -616,7 +632,7 @@ export function registerCoreWsHandlers({
         // played. producer_new already excludes the sender, so nothing SHOULD ask for this;
         // the guard is here because the server is the authority on it, not the client.
         if (target.cid === peer.cid) {
-            return fail(ws, 'self_consume', 'You cannot receive your own stream.');
+            return fail(ws, 'self_consume', 'You cannot receive your own stream.', about);
         }
 
         // The isolation check. Without it, a forged cid lets someone consume media from a
@@ -624,15 +640,15 @@ export function registerCoreWsHandlers({
         if (target.channelId !== peer.channelId) {
             log.warn({ evt: 'consume.cross_channel', by: peer.username, target: target.username },
                 `${peer.username} tried to consume across channels`);
-            return fail(ws, 'wrong_channel', 'That person is not in your channel.');
+            return fail(ws, 'wrong_channel', 'That person is not in your channel.', about);
         }
 
         const producer = target.producers.get(msg.slot);
-        if (!producer) return fail(ws, 'no_producer', 'They are not sending that.');
+        if (!producer) return fail(ws, 'no_producer', 'They are not sending that.', about);
 
         const router = sfu.routerFor(peer.channelId);
         if (!router.canConsume({ producerId: producer.id, rtpCapabilities: msg.rtpCapabilities })) {
-            return fail(ws, 'cannot_consume', 'Your device cannot play this stream.');
+            return fail(ws, 'cannot_consume', 'Your device cannot play this stream.', about);
         }
 
         // A second consumer of the same producer is the same voice played twice, a few
@@ -737,6 +753,11 @@ export function registerCoreWsHandlers({
         const peer = peers.get(ws.cid);
         const channel = getChannel(db, msg.channelId);
         if (!channel) return fail(ws, 'no_channel', 'No such channel.');
+        // A guided account moves into a call it belongs to, and nowhere else. Checked first
+        // and answered exactly as a missing channel, so a refusal names nothing.
+        if (guided && !guided.mayStandIn(peer.userId, channel, isMember(db, channel.id, peer.userId))) {
+            return fail(ws, 'no_channel', 'No such channel.');
+        }
         // A pure-text channel is a place you READ, not a place you stand. Reading is free
         // to every member from anywhere; moving there would silently pull someone out of
         // the voice room they are actually in.

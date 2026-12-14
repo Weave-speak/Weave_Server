@@ -59,7 +59,7 @@ async function readBody(req, maxBytes) {
     return Buffer.concat(chunks);
 }
 
-export function createHttpServer({ config, log, router, auth, onUpgrade }) {
+export function createHttpServer({ config, log, router, auth, onUpgrade, guided = null }) {
     const server = http.createServer(async (req, res) => {
         const started = process.hrtime.bigint();
         let pathname;
@@ -109,6 +109,11 @@ export function createHttpServer({ config, log, router, auth, onUpgrade }) {
 
         try {
             const session = await auth.resolve(req, route.auth);
+            // A guided account reaches an allowlist of routes and nothing else (core/guided).
+            // 404 rather than 403, so the account cannot map out what else the server has.
+            if (guided && !guided.allowHttp(session, req.method === 'HEAD' ? 'GET' : req.method, route.pattern)) {
+                throw new HttpError(404, `No route for ${req.method} ${pathname}`);
+            }
 
             let body = null;
             if (req.method !== 'GET' && req.method !== 'HEAD') {

@@ -29,6 +29,7 @@ import { ensureDefaults, listChannels, visibleChannels } from './core/channels/i
 import { registerCoreRoutes } from './core/http/routes/index.js';
 import { createSfu } from './core/sfu/index.js';
 import { createPush } from './core/push/index.js';
+import { createGuided } from './core/guided/index.js';
 import { PeerRegistry } from './core/peers/index.js';
 import { createDeparture } from './core/peers/departure.js';
 import { registerCoreWsHandlers } from './core/ws/handlers/core.js';
@@ -77,6 +78,9 @@ export async function start(env = process.env) {
     const admin = new AdminRegistry();
     const auth = createAuth({ db, config, log });
     const setup = new SetupState({ db, config, log });
+    // Guided accounts: the one-conversation restriction, consulted at every HTTP route and
+    // on every socket frame in both directions. See core/guided.
+    const guided = createGuided({ db });
     // Web Push: ringing a phone whose app is asleep. Optional by construction — a failure
     // here costs rings-while-closed, never the server — so it is caught rather than fatal,
     // and everything downstream treats a missing push as "send nothing".
@@ -99,6 +103,7 @@ export async function start(env = process.env) {
         log,
         config,
         onDisconnect: (sock, code) => departure.onSocketClosed(sock, code),
+        guided,
         // The privileged gates ask the database rather than trusting the join-time snapshot,
         // so granting or removing admin or tester takes effect on an open socket.
         rolesOf: (userId) => {
@@ -181,12 +186,12 @@ export async function start(env = process.env) {
         ws: wsFacade,
     });
 
-    registerCoreRoutes({ router, db, config, log, auth, setup, hooks, moduleHost, sfu, peers, settings, push, ws: wsFacade });
+    registerCoreRoutes({ router, db, config, log, auth, setup, hooks, moduleHost, sfu, peers, settings, push, guided, ws: wsFacade });
     // One enforcer, shared by the handler that applies a mute and the sweep that lifts an
     // expired one, so the two cannot drift into doing different things.
     const applyForceMute = createEnforcer({ peers, ws });
     registerCoreWsHandlers({
-        registry: wsRegistry, peers, sfu, db, auth, log, hooks, ws, applyForceMute,
+        registry: wsRegistry, peers, sfu, db, auth, log, hooks, ws, applyForceMute, guided,
     });
 
     moduleHost.discover(path.join(import.meta.dirname, 'modules'));
@@ -198,7 +203,7 @@ export async function start(env = process.env) {
 
     // ── Listen ───────────────────────────────────────────────────────────────
     const server = createHttpServer({
-        config, log, router, auth,
+        config, log, router, auth, guided,
         onUpgrade: (req, socket, head) => ws.handleUpgrade(req, socket, head),
     });
 

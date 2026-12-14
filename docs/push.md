@@ -85,7 +85,7 @@ is JSON:
 | Field | |
 |---|---|
 | `v` | Payload version, `1`. |
-| `kind` | `ring`, `ring_cancel` or `missed`. |
+| `kind` | `ring`, `ring_cancel`, `missed`, or `message` (below). |
 | `callId` | 22 base64url characters (`randomBytes(16)`), short enough to be the push `Topic`. The same id as on the socket frames; de-duplicate by it. |
 | `call` | `{ type: 'dm', threadId }` or `{ type: 'huddle', channelId, name }`. |
 | `from` | Who is calling: the caller, or whoever started the huddle. |
@@ -100,6 +100,28 @@ is JSON:
 
 All three carry `Topic: <callId>`, so a distributor still holding a ring for an offline
 phone replaces it with the cancel or the missed call instead of delivering both.
+
+### Direct messages
+
+A DM also reaches the recipient's registered devices, so a phone whose app is closed shows
+the message:
+
+```json
+{
+  "v": 1,
+  "kind": "message",
+  "threadId": "…",
+  "messageId": "…",
+  "from": { "username": "ana", "displayName": "Ana" },
+  "preview": "the first 140 characters, or \"Sent a picture\"",
+  "createdAt": 1795435245000
+}
+```
+
+Sent with `TTL: 86400`, `Urgency: high` and `Topic` set from the thread id, so a burst of
+messages to an offline phone arrives as the latest one rather than a stack. The preview is
+the message text, so it travels encrypted like every other payload. A client that does not
+recognise `message` should ignore it; the guided phone app shows it as a notification.
 
 Only the person being rung gets pushes. A DM caller's app is open by definition and is told
 over its socket.

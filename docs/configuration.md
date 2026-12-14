@@ -154,6 +154,14 @@ Without it, a scheduling hiccup while forwarding a large share overruns the sock
 the resulting loss looks exactly like network loss — except no router and no client can
 see it.
 
+## The guided phone app
+
+### `WEAVE_GUIDED_WEB_DIR`
+
+Where the built guided phone app lives (`npm run build:guided` in Weave_Client produces it
+as `dist-guided/`). When set, the server serves it at `/sis/`; unset, `/sis/` does not
+exist. See [guided.md](guided.md) for what a guided account is.
+
 ## Storage
 
 `WEAVE_DATA_DIR` holds the database, uploads and backups. Back up this directory.

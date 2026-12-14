@@ -14,6 +14,7 @@ import crypto from 'node:crypto';
 import { createChannel, deleteChannel, addMember } from '../../core/channels/index.js';
 import { HOOKS } from '../../core/hooks/index.js';
 import { cleanAttachment } from '../../core/media/attachment.js';
+import { canTalk } from '../../core/guided/index.js';
 
 const PAGE_DEFAULT = 50;
 const PAGE_MAX = 100;
@@ -117,6 +118,9 @@ export function register(ctx) {
 
     ctx.http.route('GET', '/api/dm/threads', ({ session, json }) => {
         const threads = threadsOf.all(session.userId, session.userId)
+            // A guided account and its guardian only see each other (core/guided). Asked of
+            // the database each time, so a thread made before a guardian changed stays shut.
+            .filter((t) => canTalk(db, session.userId, otherOf(t, session.userId)))
             .map((t) => threadView(t, session.userId))
             // A partner whose account was deleted leaves a thread with nobody on the
             // other end; hiding it beats rendering a ghost.
@@ -126,7 +130,9 @@ export function register(ctx) {
 
     ctx.http.route('POST', '/api/dm/threads', ({ session, body, json }) => {
         const target = userById.get(String(body?.userId ?? ''));
-        if (!target || target.isDisabled) {
+        // Somebody a guided account may not talk to — or a guided account that is not
+        // yours — is answered exactly as nobody at all.
+        if (!target || target.isDisabled || !canTalk(db, session.userId, target.id)) {
             return json(404, { error: 'no_user', message: 'No such person.' });
         }
         if (target.id === session.userId) {
@@ -148,7 +154,7 @@ export function register(ctx) {
 
     ctx.http.route('GET', '/api/dm/threads/:id/messages', ({ session, params, query, json }) => {
         const thread = threadById.get(params.id);
-        if (!thread || !isParty(thread, session.userId)) {
+        if (!thread || !isParty(thread, session.userId) || !canTalk(db, thread.user_a, thread.user_b)) {
             // The same answer for "no such thread" and "not yours": a 404 that differs
             // by case would confirm which thread ids exist.
             return json(404, { error: 'no_thread', message: 'No such thread.' });
@@ -200,7 +206,7 @@ export function register(ctx) {
         if (!peer) return fail(ws, 'not_joined', 'Sign in first.');
 
         const thread = threadById.get(String(msg.threadId ?? ''));
-        if (!thread || !isParty(thread, peer.userId)) {
+        if (!thread || !isParty(thread, peer.userId) || !canTalk(db, thread.user_a, thread.user_b)) {
             return fail(ws, 'no_thread', 'No such thread.');
         }
 
@@ -231,7 +237,32 @@ export function register(ctx) {
 
         send('accepted', { id: record.id, createdAt: record.createdAt });
         toParties(thread, 'message', { message: record });
+        pushMessage(thread, record, peer);
     });
+
+    /**
+     * A message reaches the recipient's phone by push as well as over any open socket.
+     *
+     * Always sent, not only when no socket is open: an app in the background on a phone may
+     * still hold a socket for a while, and it is the phone that knows whether its app is on
+     * screen — the client's service worker stays quiet when it is. Tagged with the thread,
+     * so a burst of messages replaces one notification rather than stacking ten.
+     */
+    const pushMessage = (thread, record, author) => {
+        const recipient = otherOf(thread, author.userId);
+        const preview = record.body
+            ? record.body.slice(0, 140)
+            : (record.attachment?.kind === 'image' || /^image\//.test(record.attachment?.mime ?? '') ? 'Sent a picture' : 'Sent a file');
+        ctx.push.toUser(recipient, {
+            v: 1,
+            kind: 'message',
+            threadId: thread.id,
+            messageId: record.id,
+            from: { username: author.username, displayName: author.displayName ?? author.username },
+            preview,
+            createdAt: record.createdAt,
+        }, { ttl: MESSAGE_TTL_S, urgency: 'high', topic: thread.id.replace(/-/g, '').slice(0, 32) }).catch(() => {});
+    };
 
     /* ── calls ──────────────────────────────────────────────────────────────
      *
@@ -248,6 +279,8 @@ export function register(ctx) {
      */
 
     const RING_MS = 45_000;
+    /** A message is still worth delivering to a phone that was off for a day. */
+    const MESSAGE_TTL_S = 24 * 60 * 60;
     /** A missed call is worth hearing about a day late; a ring is not worth a second late. */
     const MISSED_TTL_S = 24 * 60 * 60;
     // threadId -> { callId, callerId, calleeId, channelId, state: 'ringing'|'live', ringTimer,
@@ -358,7 +391,9 @@ export function register(ctx) {
         const peer = ctx.peers.get(ws.cid);
         if (!peer) return;
         const thread = threadById.get(String(msg.threadId ?? ''));
-        if (!thread || !isParty(thread, peer.userId)) return fail(ws, 'no_thread', 'No such thread.');
+        if (!thread || !isParty(thread, peer.userId) || !canTalk(db, thread.user_a, thread.user_b)) {
+            return fail(ws, 'no_thread', 'No such thread.');
+        }
 
         const existing = calls.get(thread.id);
         if (existing) {
@@ -474,6 +509,19 @@ export function register(ctx) {
     };
     ctx.hooks.on(HOOKS.PEER_MOVE, watch);
     ctx.hooks.on(HOOKS.PEER_LEAVE, ({ peer }) => watch({ peer, from: peer?.channelId }));
+
+    // A device arriving while it is being rung hears the ring. The ring went out over the
+    // sockets that were open at the time and by push; a phone whose app was closed opens it
+    // FROM that push, on a brand-new socket that heard nothing — and without this it would
+    // open onto a quiet screen while the caller still waits. Not on a resume: that socket's
+    // client never stopped listening.
+    ctx.hooks.on(HOOKS.PEER_JOIN, ({ peer, resumed }) => {
+        if (!peer || resumed) return;
+        for (const [threadId, call] of calls) {
+            if (call.state !== 'ringing' || call.calleeId !== peer.userId) continue;
+            ctx.ws.send(peer.ws, 'ring', { threadId, callId: call.callId, from: call.from, expiresAt: call.expiresAt });
+        }
+    });
 
     ctx.onUnload(() => {
         for (const threadId of [...calls.keys()]) endCall(threadId, 'server');

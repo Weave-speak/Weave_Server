@@ -10,6 +10,7 @@ import { registerProfileRoutes } from './profile.js';
 import { registerAdminStatic } from '../static.js';
 import { registerInvitePage } from './invite-page.js';
 import { registerPushRoutes } from './push.js';
+import { registerGuidedRoutes } from './guided.js';
 import {
     listChannels, visibleChannels, getChannel, createChannel, updateChannel, deleteChannel,
     isMember, addMember, listMembers, ChannelError,
@@ -44,6 +45,7 @@ export function registerCoreRoutes(deps) {
     registerAdminStatic(deps);
     registerInvitePage(deps);
     registerPushRoutes(deps);
+    registerGuidedRoutes(deps);
 
     // ── Channels ─────────────────────────────────────────────────────────────
     // Readable by any signed-in user: the client builds its sidebar from this rather
@@ -158,9 +160,14 @@ export function registerCoreRoutes(deps) {
     // ── Users ────────────────────────────────────────────────────────────────
     // Signed-in only. The previous server exposed the live roster to anyone, on any
     // HTTP method, with no authentication at all.
-    router.register('core', 'GET', '/api/users', ({ json }) => {
+    // Filtered per viewer: a guided account is listed only to its guardian, and sees only
+    // its guardian in turn (core/guided).
+    const { guided } = deps;
+    const visible = (viewer, userId) => !guided || guided.sees(viewer, userId);
+
+    router.register('core', 'GET', '/api/users', ({ session, json }) => {
         json(200, {
-            users: listUsers(db).map(({ id, username, displayName, avatar, banner, status }) =>
+            users: listUsers(db).filter((u) => visible(session.userId, u.id)).map(({ id, username, displayName, avatar, banner, status }) =>
                 ({ id, username, displayName, avatar, banner: banner ?? null, status })),
         });
     });
@@ -170,9 +177,9 @@ export function registerCoreRoutes(deps) {
     // badge their own card has always shown them, now shown to the people looking at it.
     // Still nothing that is somebody else's business: no last-seen, no tester flag, no
     // disabled state.
-    router.register('core', 'GET', '/api/users/:id', ({ params, json }) => {
+    router.register('core', 'GET', '/api/users/:id', ({ params, session, json }) => {
         const user = getUserById(db, params.id);
-        if (!user) throw new HttpError(404, 'No such user.');
+        if (!user || !visible(session.userId, user.id)) throw new HttpError(404, 'No such user.');
         const { id, username, displayName, avatar, banner, status, createdAt, isAdmin } = user;
         json(200, {
             user: { id, username, displayName, avatar, banner: banner ?? null, status, createdAt, isAdmin },

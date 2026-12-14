@@ -8,6 +8,32 @@ Write entries for the people running and using Weave, not only for developers. (
 version of this note said the server serves these to clients through `GET /api/changelog`;
 no such route was ever built, and the client now shows its own release notes instead.)
 
+## [0.1.44] - 2026-12-14
+
+### Added
+- **Guided accounts.** An account that belongs to one person, its guardian, and can reach
+  nobody else: direct messages, pictures, links, voice and video calls with the guardian,
+  and watching the guardian's screen share. Nothing else — no rooms, no member list, no
+  server. It is invisible to everyone except its guardian (and administrators). Made in the
+  admin console under **Guided accounts**, which gives a one-time setup link instead of a
+  password. Enforced by the server as allowlists on every route and socket frame, so a
+  feature added later is closed to a guided account by default. Needs migration
+  `013_guided`, which runs on start. See `docs/guided.md`.
+- **The guided phone app** is served at `/sis/` when `WEAVE_GUIDED_WEB_DIR` points at its
+  build. A free Home Screen web app for iPhone; no app store.
+- **Messages reach a closed phone.** A direct message is now pushed to the recipient's
+  registered devices as a `message` push, so it shows as a notification when the app is
+  closed. One per conversation at a time: a burst arrives as the latest message.
+- **A call that is already ringing rings a newly opened app.** Tapping a call notification
+  opens the app on the ring instead of into silence.
+
+### Fixed
+- **A screen share with no sound could not be watched.** Asking for a share's picture and
+  its sound at once, the refusal of the missing sound was taken as the answer about the
+  picture, and the picture that followed was dropped. Refusals of `consume` now name the
+  stream they refuse (`detail: { for, cid, slot }`), and clients match them to the right
+  request.
+
 ## [0.1.43] - 2026-11-17
 
 ### Added
