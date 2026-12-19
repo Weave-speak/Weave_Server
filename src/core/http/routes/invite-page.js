@@ -10,6 +10,7 @@
 // invalid (used up, expired, revoked all read the same), and it never lists anything.
 
 import { checkInvite, normaliseCode } from '../../invites/index.js';
+import { webRoot } from './web.js';
 
 const RELEASES_PAGE = 'https://github.com/Weave-speak/Weave_Client/releases/latest';
 const RELEASES_API = 'https://api.github.com/repos/Weave-speak/Weave_Client/releases?per_page=1';
@@ -19,7 +20,7 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** The page, as one string. Inline styles: no assets, no second request, no CSP fuss. */
-export function invitePage({ serverName, origin, code, valid }) {
+export function invitePage({ serverName, origin, code, valid, web = false }) {
     const deepLink = `weave://join?server=${encodeURIComponent(origin)}&code=${encodeURIComponent(code)}`;
     const title = valid ? `Join ${esc(serverName)} on Weave` : 'This invite is no longer valid';
 
@@ -62,6 +63,7 @@ export function invitePage({ serverName, origin, code, valid }) {
      you into this crew's own server.</p>
   <a class="btn" id="open" href="${esc(deepLink)}">Open in Weave</a>
   <a class="btn quiet" id="dl" href="/download/windows">Download for Windows</a>
+  ${web ? `<a class="btn quiet" href="/#/register?code=${esc(encodeURIComponent(code))}">Continue in your browser</a>` : ''}
   <p class="hint" id="steps" hidden>Run the installer when it lands. Weave opens itself —
      then press <b>Open in Weave</b> above and you arrive with everything filled in.
      Keep this page open until then.</p>
@@ -114,6 +116,9 @@ export function createDownloadResolver(fetcher = fetch) {
 }
 
 export function registerInvitePage({ router, db, config, resolveLatestExe = createDownloadResolver() }) {
+    // Offered only where there is a web client to continue in.
+    const web = Boolean(webRoot(config));
+
     // A tiny in-memory limiter: this page is unauthenticated and enumerable-looking, so
     // an address gets a small budget and then silence. Codes are 128-bit-ish random, so
     // enumeration is hopeless anyway; the limiter just makes it expensive to try.
@@ -158,6 +163,7 @@ export function registerInvitePage({ router, db, config, resolveLatestExe = crea
             origin,
             code,
             valid: Boolean(result.ok),
+            web,
         });
         text(200, html, { 'Content-Type': 'text/html; charset=utf-8' });
     }, { auth: 'none' });

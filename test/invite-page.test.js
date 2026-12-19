@@ -64,6 +64,7 @@ test('a live invite renders the join page; a dead one says only that', async (t)
     assert.match(page.text, /\/download\/windows/, 'and the stable download URL');
     assert.match(page.text, /The &lt;Crew&gt;/, 'the server name is escaped, not trusted');
     assert.ok(!page.text.includes('<Crew>'), 'no raw markup from config');
+    assert.ok(!page.text.includes('Continue in your browser'), 'no web client here, so none is offered');
 
     const dead = await h.call('GET', '/invite/NOPE99');
     assert.equal(dead.status, 200);

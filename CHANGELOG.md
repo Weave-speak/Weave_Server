@@ -8,6 +8,15 @@ Write entries for the people running and using Weave, not only for developers. (
 version of this note said the server serves these to clients through `GET /api/changelog`;
 no such route was ever built, and the client now shows its own release notes instead.)
 
+## [0.1.45] - 2026-12-19
+
+### Added
+- **Weave in a browser.** The server now serves the web client at `/`: the same rooms,
+  voice, video, screen sharing and messages as the desktop app, with nothing to install.
+  Releases built with `--web` carry it; `WEAVE_WEB_DIR` points at another copy.
+- **Invites open in a browser.** Where there is a web client, the invite page offers
+  **Continue in your browser** and fills the code in.
+
 ## [0.1.44] - 2026-12-14
 
 ### Added

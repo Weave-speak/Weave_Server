@@ -2,7 +2,10 @@
 #
 # Build a release tarball for one architecture.
 #
-#   ./scripts/build-release.sh --arch arm64 [--node 24.14.0] [--out dist]
+#   ./scripts/build-release.sh --arch arm64 [--node 24.14.0] [--out dist] [--web DIR]
+#
+# --web is the built web client (Weave_Client's dist/, from `npm run build`). It is bundled
+# as web/ and served at /. Without it the release works, but has no browser client.
 #
 # The result is a directory that needs nothing from the target machine: the application,
 # its dependencies already built for that architecture, and a pinned Node runtime.
@@ -20,15 +23,23 @@ set -euo pipefail
 ARCH=""
 NODE_VERSION="24.14.0"
 OUT="dist"
+WEB=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --arch) ARCH="$2"; shift 2 ;;
         --node) NODE_VERSION="$2"; shift 2 ;;
         --out)  OUT="$2"; shift 2 ;;
+        --web)  WEB="$2"; shift 2 ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
 done
+
+# Resolved before the cd below, so a relative path means what the caller typed.
+if [ -n "$WEB" ]; then
+    [ -f "$WEB/index.html" ] || { echo "--web $WEB has no index.html. Build it first: npm run build in Weave_Client." >&2; exit 1; }
+    WEB="$(cd "$WEB" && pwd)"
+fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -63,6 +74,13 @@ for item in src admin deploy package.json package-lock.json LICENSE NOTICE READM
     [ -e "$item" ] && cp -R "$item" "$STAGE/"
 done
 chmod +x "$STAGE/install.sh" "$STAGE/uninstall.sh"
+
+if [ -n "$WEB" ]; then
+    cp -R "$WEB" "$STAGE/web"
+    echo "  web client: $(du -sh "$STAGE/web" | cut -f1)"
+else
+    echo "  ! No --web given: this release will have no browser client at /" >&2
+fi
 
 # ── Runtime ──────────────────────────────────────────────────────────────────
 

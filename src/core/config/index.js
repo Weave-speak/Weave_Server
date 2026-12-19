@@ -133,6 +133,10 @@ export const SCHEMA = [
         doc: 'Canonical origin of this server as seen by the outside world (e.g. https://weave.example.com). Used in invite deep links, and as the contact in Web Push requests when it is https. When unset, the origin is derived from the Host header — safe behind a proxy, but forgeable without one.',
     },
     {
+        key: 'WEAVE_WEB_DIR', name: 'webDir', parse: String, default: null,
+        doc: 'Directory holding the built web client (Weave_Client `npm run build`), served at / so people can use Weave from a browser with nothing installed. Unset: the copy bundled in a release is used, and a source checkout, which has none, answers 404.',
+    },
+    {
         key: 'WEAVE_GUIDED_WEB_DIR', name: 'guidedWebDir', parse: String, default: null,
         doc: 'Directory holding the built phone app for guided accounts (Weave_Client `npm run build:guided`). Served at /sis/ on this origin, so its push service worker and its API calls share one origin. Unset: /sis/ answers 404 and setup links still work from any other copy of the app.',
     },

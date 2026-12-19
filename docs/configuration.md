@@ -154,6 +154,19 @@ Without it, a scheduling hiccup while forwarding a large share overruns the sock
 the resulting loss looks exactly like network loss — except no router and no client can
 see it.
 
+## The web client
+
+### `WEAVE_WEB_DIR`
+
+Where the built web client lives (`npm run build` in Weave_Client produces it as `dist/`).
+The server serves it at `/`, so people can use Weave from a browser with nothing installed,
+and invite pages gain a **Continue in your browser** button. It always talks to the server
+that served it.
+
+A release built with `scripts/build-release.sh --web <dir>` carries its own copy, so this
+only needs setting to use a different one. From a source checkout, `/` answers 404 until it
+is set. Browsers allow the microphone only over HTTPS (or on `localhost`).
+
 ## The guided phone app
 
 ### `WEAVE_GUIDED_WEB_DIR`

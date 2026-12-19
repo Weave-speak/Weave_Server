@@ -11,6 +11,7 @@ import { registerAdminStatic } from '../static.js';
 import { registerInvitePage } from './invite-page.js';
 import { registerPushRoutes } from './push.js';
 import { registerGuidedRoutes } from './guided.js';
+import { registerWebClient } from './web.js';
 import {
     listChannels, visibleChannels, getChannel, createChannel, updateChannel, deleteChannel,
     isMember, addMember, listMembers, ChannelError,
@@ -46,6 +47,7 @@ export function registerCoreRoutes(deps) {
     registerInvitePage(deps);
     registerPushRoutes(deps);
     registerGuidedRoutes(deps);
+    registerWebClient(deps);
 
     // ── Channels ─────────────────────────────────────────────────────────────
     // Readable by any signed-in user: the client builds its sidebar from this rather

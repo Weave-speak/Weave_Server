@@ -12,6 +12,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { RateLimiterMemory } from 'rate-limiter-flexible';
 import { HttpError } from '../server.js';
+import { createBuildServer } from '../web-build.js';
 import { createUser, getUserById, UserError, normalise } from '../../users/index.js';
 import { revokeAllForUser } from '../../auth/index.js';
 import { audit as writeAudit } from '../../admin/audit.js';
@@ -24,47 +25,6 @@ const WINDOW_SEC = 15 * 60;
 // Per address. A code is ~50 bits and dies in a week, so guessing is hopeless at any rate;
 // the limit is about not being a free oracle, not about the arithmetic.
 const codeLimiter = new RateLimiterMemory({ points: 20, duration: WINDOW_SEC });
-
-const TYPES = {
-    '.html': 'text/html; charset=utf-8',
-    '.js': 'text/javascript; charset=utf-8',
-    '.mjs': 'text/javascript; charset=utf-8',
-    '.css': 'text/css; charset=utf-8',
-    '.json': 'application/json; charset=utf-8',
-    '.webmanifest': 'application/manifest+json; charset=utf-8',
-    '.svg': 'image/svg+xml',
-    '.png': 'image/png',
-    '.jpg': 'image/jpeg',
-    '.webp': 'image/webp',
-    '.ico': 'image/x-icon',
-    '.woff2': 'font/woff2',
-    '.ogg': 'audio/ogg',
-    '.mp3': 'audio/mpeg',
-    '.map': 'application/json; charset=utf-8',
-};
-
-/**
- * The app's Content-Security-Policy. Its own origin for script, socket and API; images and
- * media also from https and blob:, because a pasted meme or a link preview's picture comes
- * from wherever it lives. No framing, no plugins.
- */
-const CSP = [
-    "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' https: data: blob:",
-    "media-src 'self' https: blob:",
-    "connect-src 'self' wss: ws:",
-    "font-src 'self' data:",
-    "worker-src 'self'",
-    // The official embed players the conversation shows inline (the client's embeds.js),
-    // and nothing else may be framed.
-    "frame-src https://www.youtube-nocookie.com https://platform.twitter.com https://www.instagram.com https://www.tiktok.com",
-    "manifest-src 'self'",
-    "object-src 'none'",
-    "frame-ancestors 'none'",
-    "base-uri 'none'",
-].join('; ');
 
 export function registerGuidedRoutes({ router, db, log, config, auth, guided, peers, ws }) {
     if (!guided) return;
@@ -230,27 +190,7 @@ export function registerGuidedRoutes({ router, db, log, config, auth, guided, pe
     // ── the phone app ────────────────────────────────────────────────────────
 
     const root = config.guidedWebDir ? path.resolve(config.guidedWebDir) : null;
-    const serve = (relative, res) => {
-        if (!root) throw new HttpError(404, 'Not found.');
-        const file = path.resolve(root, relative);
-        if (file !== root && !file.startsWith(root + path.sep)) throw new HttpError(403, 'Forbidden.');
-        if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new HttpError(404, 'Not found.');
-        const ext = path.extname(file);
-        const hashed = relative.startsWith('assets' + path.sep) || relative.startsWith('assets/');
-        res.writeHead(200, {
-            'Content-Type': TYPES[ext] ?? 'application/octet-stream',
-            'X-Content-Type-Options': 'nosniff',
-            'Content-Security-Policy': CSP,
-            'Referrer-Policy': 'no-referrer',
-            // Microphone and camera for calls; nothing else this page needs.
-            'Permissions-Policy': 'camera=(self), microphone=(self), display-capture=(self), geolocation=()',
-            // Vite's hashed assets never change under one name; everything else (the shell,
-            // the service worker, the manifest) must be re-checked, or an update never lands.
-            'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
-            ...(relative === 'sw.js' ? { 'Service-Worker-Allowed': `${GUIDED_PATH}/` } : {}),
-        });
-        fs.createReadStream(file).pipe(res);
-    };
+    const serve = createBuildServer(root);
 
     if (root && !fs.existsSync(path.join(root, 'index.html'))) {
         log.warn({ evt: 'guided.web_missing', root }, `WEAVE_GUIDED_WEB_DIR has no index.html; ${GUIDED_PATH}/ will 404`);
@@ -263,7 +203,8 @@ export function registerGuidedRoutes({ router, db, log, config, auth, guided, pe
         res.writeHead(301, { Location: `${GUIDED_PATH}/` });
         res.end();
     }, { auth: 'none' });
-    router.register('core', 'GET', `${GUIDED_PATH}/:file`, ({ params, res }) => serve(params.file, res), { auth: 'none' });
+    router.register('core', 'GET', `${GUIDED_PATH}/:file`, ({ params, res }) =>
+        serve(params.file, res, params.file === 'sw.js' ? { 'Service-Worker-Allowed': `${GUIDED_PATH}/` } : {}), { auth: 'none' });
     router.register('core', 'GET', `${GUIDED_PATH}/:dir/:file`, ({ params, res }) =>
         serve(path.join(params.dir, params.file), res), { auth: 'none' });
 }
