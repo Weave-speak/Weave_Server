@@ -10,6 +10,15 @@ no such route was ever built, and the client now shows its own release notes ins
 
 ## [Unreleased]
 
+## [0.1.48] - 2026-12-20
+
+### Fixed
+- **0.1.47 would not start once installed.** The installer skipped every folder named
+  `data` anywhere in the release, meant only for the builder's own database folder. One of
+  the libraries the themes feature added keeps files it needs in such a folder, so the
+  server stopped at startup with `Cannot find module '../data/patch.json'`. If you
+  installed 0.1.47, install 0.1.48 over it: your data and settings are kept.
+
 ## [0.1.47] - 2026-12-20
 
 ### Added

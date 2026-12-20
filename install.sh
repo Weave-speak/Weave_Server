@@ -115,8 +115,14 @@ mkdir -p "$RELEASE_DIR" "$DATA_DIR" "$CONF_DIR"
 info "Copying files to $RELEASE_DIR"
 # Deliberately excluded: the local data and logs of whatever built this, plus git and test
 # material. Copying a developer's database into a fresh install would be a memorable bug.
+#
+# data/ and logs/ are anchored to the top of the release: they are the builder's own
+# folders. Unanchored, tar drops every folder with that name at any depth, and css-tree
+# (0.1.47) keeps its runtime data in node_modules/css-tree/data, so the server could not
+# start. test/ and .git stay unanchored on purpose: they also skip dependencies' own tests.
 tar -C "$SRC" \
-    --exclude=.git --exclude=data --exclude=logs --exclude=test \
+    --anchored --exclude=./data --exclude=./logs \
+    --no-anchored --exclude=.git --exclude=test \
     --exclude=.smoke --exclude='*.log' \
     -cf - . | tar -C "$RELEASE_DIR" -xf -
 
