@@ -105,7 +105,28 @@ export async function start(env = process.env) {
     }
 
     // ── Media ────────────────────────────────────────────────────────────────
-    const sfu = await createSfu({ config, log, hooks });
+    // A start that fails part-way must undo what it already started. The case that bit:
+    // a port already taken. The tests' startWithRetry catches that and starts again with
+    // fresh ports, and the failed attempt's mediasoup worker (a child process), timers and
+    // database stayed open with nothing left to close them, so a test file that passed
+    // never exited. Up to here nothing holds the process open but the log and database.
+    async function abandonStart(err, stage) {
+        try {
+            await stage?.();
+        } catch { /* the original failure is the one worth reporting */ }
+        push?.stop();
+        db.close();
+        await log.closeTransport?.();
+        throw err;
+    }
+
+    let sfu;
+    try {
+        sfu = await createSfu({ config, log, hooks });
+    } catch (err) {
+        // createSfu closes any worker it had already spawned before it throws.
+        await abandonStart(err);
+    }
     const peers = new PeerRegistry(log);
     // A dropped socket holds its peer for a grace window rather than ending it, so the client
     // can claim it back with every transport and producer intact. See departure.js.
@@ -209,8 +230,20 @@ export async function start(env = process.env) {
         registry: wsRegistry, peers, sfu, db, auth, log, hooks, ws, applyForceMute, guided,
     });
 
-    moduleHost.discover(path.join(import.meta.dirname, 'modules'));
-    await moduleHost.loadAll();
+    // Everything started since the SFU, in the order stop() closes it.
+    async function closeServices() {
+        departure.stop();
+        moduleHost.stopAll();
+        await ws.close();
+        await sfu.close();
+    }
+
+    try {
+        moduleHost.discover(path.join(import.meta.dirname, 'modules'));
+        await moduleHost.loadAll();
+    } catch (err) {
+        await abandonStart(err, closeServices);
+    }
 
     function countAdmins() {
         return db.prepare('SELECT COUNT(*) AS n FROM users WHERE is_admin = 1 AND is_disabled = 0').get().n;
@@ -222,10 +255,15 @@ export async function start(env = process.env) {
         onUpgrade: (req, socket, head) => ws.handleUpgrade(req, socket, head),
     });
 
-    await new Promise((resolve, reject) => {
-        server.once('error', reject);
-        server.listen(config.httpPort, config.httpBind, resolve);
-    });
+    try {
+        await new Promise((resolve, reject) => {
+            server.once('error', reject);
+            server.listen(config.httpPort, config.httpBind, resolve);
+        });
+    } catch (err) {
+        // Not listening, so there is no server to close: only what was started before it.
+        await abandonStart(err, closeServices);
+    }
 
     log.info(
         {

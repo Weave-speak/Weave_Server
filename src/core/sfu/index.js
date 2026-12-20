@@ -255,8 +255,22 @@ export async function createSfu({ config, log, hooks }) {
     }
 
     const workers = [];
+    // Every worker spawned so far, including one whose setup has not finished. A worker is
+    // a child process: if a later step throws (a media port already taken is the common
+    // case, and startWithRetry in the tests provokes it on purpose) and nothing closes it,
+    // it holds this process's event loop open for good. In CI that was a test file that
+    // passed and then never exited, with an orphan mediasoup-worker left behind.
+    const spawned = [];
+    try {
+        for (let index = 0; index < config.sfuWorkers; index += 1) {
+            await startWorker(index);
+        }
+    } catch (err) {
+        closeWorkers(spawned);
+        throw err;
+    }
 
-    for (let index = 0; index < config.sfuWorkers; index += 1) {
+    async function startWorker(index) {
         const port = config.mediaPort + index;
 
         const worker = await mediasoup.createWorker({
@@ -278,6 +292,7 @@ export async function createSfu({ config, log, hooks }) {
         // A dead worker means every call it was carrying is gone. There is no recovering
         // the media state, so fail loudly and let the service manager restart us rather
         // than limping along serving silence.
+        spawned.push(worker);
         worker.on('died', (err) => {
             sfuLog.fatal({ evt: 'sfu.worker_died', index, err },
                 `mediasoup worker ${index} died; exiting so the service manager restarts us`);
@@ -499,13 +514,17 @@ export async function createSfu({ config, log, hooks }) {
         },
 
         async close() {
-            for (const w of workers) {
-                // Removing the handler first: a worker closing on purpose would otherwise
-                // fire 'died' and take the process down during a clean shutdown.
-                w.worker.removeAllListeners('died');
-                w.worker.close();
-            }
+            closeWorkers(workers.map((w) => w.worker));
             sfuLog.info({ evt: 'sfu.closed' }, 'mediasoup workers closed');
         },
     };
+}
+
+function closeWorkers(list) {
+    for (const worker of list) {
+        // Removing the handler first: a worker closing on purpose would otherwise fire
+        // 'died' and take the process down during a clean shutdown.
+        worker.removeAllListeners('died');
+        if (!worker.closed) worker.close();
+    }
 }
