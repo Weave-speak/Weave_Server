@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "id": "daylight",
+  "name": "Daylight",
+  "author": "Weave",
+  "scheme": "light",
+  "targets": ["desktop", "phone"],
+  "tokens": {
+    "bg-void-rgb": "244 243 250",
+    "bg-void": "#f4f3fa",
+    "bg-app": "#f7f6fc",
+    "surface-0": "#ffffff",
+    "surface-1": "#f1eff8",
+    "surface-2": "#e9e6f4",
+    "surface-3": "#e0dcef",
+    "surface-4": "#d5d0e8",
+    "line-soft": "rgb(40 30 90 / 0.08)",
+    "line": "rgb(40 30 90 / 0.14)",
+    "line-strong": "rgb(40 30 90 / 0.24)",
+    "ink": "#1d1a2e",
+    "ink-dim": "#4b4766",
+    "ink-faint": "#6e6a88",
+    "ink-ghost": "#9a96b2",
+    "accent-rgb": "109 74 220",
+    "accent": "#6d4adc",
+    "accent-hi": "#5a38c8",
+    "accent-deep": "#4a2bb0",
+    "on-accent": "#ffffff",
+    "video-backdrop": "#1d1a2e"
+  },
+  "canvas": { "lightness": -25 }
+}

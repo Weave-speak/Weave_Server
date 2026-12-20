@@ -1,0 +1,9 @@
+{
+  "id": "themes",
+  "name": "Themes and skins",
+  "version": "1.0.0",
+  "description": "Skin packs administrators upload and everybody can download: colours, layouts, shapes, icons, fonts and sandboxed widgets. Which theme a person uses stays on their device.",
+  "requires": [],
+  "defaultEnabled": true,
+  "features": ["themes.skins", "themes.default"]
+}

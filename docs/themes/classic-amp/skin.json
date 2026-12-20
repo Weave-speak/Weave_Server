@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "id": "classic-amp",
+  "name": "Classic Amp",
+  "author": "Weave",
+  "scheme": "dark",
+  "targets": ["desktop"],
+  "tokens": {
+    "bg-void-rgb": "12 14 12",
+    "bg-void": "#0c0e0c",
+    "bg-app": "#1b1d24",
+    "surface-0": "#22252e",
+    "surface-1": "#2a2d38",
+    "surface-2": "#33374a",
+    "surface-3": "#3d4258",
+    "accent-rgb": "0 226 90",
+    "accent": "#00e25a",
+    "accent-hi": "#4dff8f",
+    "on-accent": "#04140a",
+    "ink": "#d8f8e0",
+    "ink-dim": "#8fbf9c",
+    "ink-faint": "#6a8f75",
+    "r-1": "0px",
+    "r-2": "0px",
+    "r-3": "2px",
+    "r-4": "2px",
+    "r-pill": "2px",
+    "font-sans": "Tahoma, Verdana, system-ui, sans-serif"
+  },
+  "layout": {
+    "desktop": {
+      "areas": [
+        "titlebar titlebar titlebar",
+        "rail controls widget",
+        "rail rooms room-head",
+        "rail rooms stage",
+        "rail rooms timeline",
+        "rail rooms notice",
+        "rail rooms composer"
+      ],
+      "columns": "var(--rail-w) 280px 1fr",
+      "rows": "var(--titlebar-h) 88px auto auto 1fr auto auto"
+    }
+  },
+  "hide": ["topic", "loom"],
+  "canvas": { "background": "off", "loom": "off", "warpHue": 140 },
+  "widgets": [{ "script": "scripts/spectrum.js" }]
+}

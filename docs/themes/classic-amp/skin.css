@@ -1,0 +1,64 @@
+/* Classic Amp: bevelled panels, a green-on-black readout, and the call controls moved up
+   beside a spectrum display, in the spirit of the old desktop media players. */
+
+[data-part="app-shell"] {
+    background: linear-gradient(180deg, #2b2f3b 0%, #15171d 100%);
+    padding: 4px;
+}
+
+[data-part="titlebar"] {
+    background: linear-gradient(180deg, #4a5068 0%, #262a38 100%);
+    border: 1px solid #000;
+    box-shadow: inset 1px 1px 0 #7a80a0, inset -1px -1px 0 #11131a;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+[data-part="controls"],
+[data-part="rooms"],
+[data-part="rail"],
+[data-part="room-head"],
+[data-part="timeline"],
+[data-part="composer"] {
+    background: #1f222b;
+    border: 1px solid #000;
+    box-shadow: inset 1px 1px 0 #4a4f66, inset -1px -1px 0 #0b0c10;
+}
+
+[data-part="controls"] {
+    display: flex;
+    align-items: center;
+    background: #050805;
+    font-family: "Lucida Console", Consolas, monospace;
+}
+
+[data-part="self-id"] { color: #00e25a; }
+
+[data-part="btn-mute"],
+[data-part="btn-deafen"],
+[data-part="btn-camera"],
+[data-part="btn-share"],
+[data-part="btn-leave"],
+[data-part="btn-send"] {
+    border-radius: 0;
+    background: linear-gradient(180deg, #5a6080 0%, #2a2e40 100%);
+    border: 1px solid #000;
+    box-shadow: inset 1px 1px 0 #9aa0c0, inset -1px -1px 0 #14161f;
+    color: #d8f8e0;
+}
+
+[data-part="btn-mute"]:active,
+[data-part="btn-deafen"]:active,
+[data-part="btn-leave"]:active {
+    box-shadow: inset -1px -1px 0 #9aa0c0, inset 1px 1px 0 #14161f;
+}
+
+[data-part="channel"] { font-family: "Lucida Console", Consolas, monospace; }
+
+[data-part="message"] { border-bottom: 1px dotted #2f3442; }
+
+.skin-widget-slot {
+    background: #000;
+    border: 1px solid #000;
+    box-shadow: inset 1px 1px 0 #0b0c10, inset -1px -1px 0 #4a4f66;
+}

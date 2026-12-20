@@ -106,5 +106,6 @@ start if one changes underneath it. Add a new migration instead.
 | `private-channels` | on | Members-only rooms any member can make. Starting one rings its other members ([push.md](push.md)) |
 | `diagnostics` | on | Bug reports from the client, with the server's own log attached |
 | `bubbles` | on | Admin-made photo bubbles that drift over the chat, each with its own conversation |
+| `themes` | on | Theme packs and Winamp-style skins (`.weaveskin`) that admins upload and everyone can download, plus the server's default theme. See [skinning.md](skinning.md) |
 | `sounds` | **off** | Join and leave sounds, and the birthday. Ships with an empty library |
 | `dev-smoke` | **off** | A page that proves audio flows. For verifying a deployment |

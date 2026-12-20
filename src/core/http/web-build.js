@@ -39,11 +39,14 @@ const CSP = [
     "img-src 'self' https: data: blob:",
     "media-src 'self' https: blob:",
     "connect-src 'self' wss: ws:",
-    "font-src 'self' data:",
+    // blob: for the fonts a theme pack brings (the client unpacks them into blob: URLs).
+    "font-src 'self' data: blob:",
     "worker-src 'self'",
     // The official embed players the conversation shows inline (the client's embeds.js),
     // and nothing else may be framed.
-    "frame-src https://www.youtube-nocookie.com https://platform.twitter.com https://www.instagram.com https://www.tiktok.com",
+    // 'self' for theme widgets: the browser build runs them in /api/themes/widget-host, a
+    // sandboxed page of their own, because this policy would block them anywhere else.
+    "frame-src 'self' https://www.youtube-nocookie.com https://platform.twitter.com https://www.instagram.com https://www.tiktok.com",
     "manifest-src 'self'",
     "object-src 'none'",
     "frame-ancestors 'none'",

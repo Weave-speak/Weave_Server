@@ -10,6 +10,22 @@ no such route was ever built, and the client now shows its own release notes ins
 
 ## [Unreleased]
 
+## [0.1.47] - 2026-12-20
+
+### Added
+- **Themes and skins.** Administrators can upload theme packs (`.weaveskin` files) under
+  **Settings → Admin → Themes**, remove them, and pick one as the server's default. A pack can
+  recolour Weave, or go further in the spirit of a classic Winamp skin: move whole areas of
+  the window, leave some out, reshape controls with its own images, icons and fonts, and run
+  small sandboxed widget scripts. Everybody signed in can download them; the default is
+  downloaded and applied automatically by devices that have not chosen a theme of their own.
+  Removing a pack removes it for everyone, and anybody using it goes back to the default.
+  Every pack is taken apart and checked on upload: nothing in it can load from the internet,
+  and nothing can hide the mute, leave, settings, share or camera buttons. On by default
+  (`themes` module). How to make one: [docs/skinning.md](docs/skinning.md); two examples, a
+  light theme and a Winamp-style skin, are in `docs/themes/`, with `scripts/pack-skin.mjs` to
+  check and pack your own.
+
 ## [0.1.46] - 2026-12-20
 
 ### Added
