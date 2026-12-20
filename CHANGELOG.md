@@ -10,6 +10,8 @@ no such route was ever built, and the client now shows its own release notes ins
 
 ## [Unreleased]
 
+## [0.1.46] - 2026-12-20
+
 ### Added
 - **Text chat in private rooms, without a record.** An administrator can now allow it under
   **Settings → core → Allow unsaved text chat in private rooms**. Messages, typing and
