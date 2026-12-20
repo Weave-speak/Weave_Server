@@ -99,6 +99,10 @@ jobs:
   test:
     name: Test (Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
+    # A run takes well under a minute. Without a limit, a hung test holds the job
+    # "in progress" for GitHub's 6-hour default (seen 2026-12-20 on b011488), and
+    # nothing that waits for a CI verdict can move until then.
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
