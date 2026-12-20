@@ -42,6 +42,26 @@ import { PROTOCOL, CORE_FEATURES } from './protocol/index.js';
 const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 export async function start(env = process.env) {
+    // What startServer has opened so far, newest last, for a start that fails partway: a
+    // port already taken, most often. Without this, the database, the module timers, the
+    // log transport and above all the mediasoup worker (a child process) stayed open, and
+    // a caller that retried with fresh ports — every test does — could never exit.
+    const undo = [];
+    try {
+        return await startServer(env, undo);
+    } catch (err) {
+        for (const step of undo.reverse()) {
+            try {
+                await step();
+            } catch {
+                // Already failing: the error worth reporting is the one that stopped the start.
+            }
+        }
+        throw err;
+    }
+}
+
+async function startServer(env, undo) {
     // ── Config ───────────────────────────────────────────────────────────────
     let config;
     try {
@@ -57,6 +77,7 @@ export async function start(env = process.env) {
     }
 
     const log = createLogger(config);
+    undo.push(() => log.closeTransport?.());
     for (const warning of config.warnings) log.warn({ evt: 'config.warning' }, warning);
 
     log.info(
@@ -67,6 +88,7 @@ export async function start(env = process.env) {
     // ── Storage ──────────────────────────────────────────────────────────────
     fs.mkdirSync(config.dataDir, { recursive: true });
     const db = openDatabase(config, log);
+    undo.push(() => db.close());
     migrateCore(db, log);
     purgeExpiredSessions(db);
     ensureDefaults(db, log);
@@ -103,13 +125,16 @@ export async function start(env = process.env) {
     } catch (err) {
         log.error({ evt: 'push.unavailable', err }, 'Push could not start; calls will ring only open apps');
     }
+    undo.push(() => push?.stop());
 
     // ── Media ────────────────────────────────────────────────────────────────
     const sfu = await createSfu({ config, log, hooks });
+    undo.push(() => sfu.close());
     const peers = new PeerRegistry(log);
     // A dropped socket holds its peer for a grace window rather than ending it, so the client
     // can claim it back with every transport and producer intact. See departure.js.
     const departure = createDeparture({ peers });
+    undo.push(() => departure.stop());
 
     const ws = createWsServer({
         registry: wsRegistry,
@@ -124,6 +149,7 @@ export async function start(env = process.env) {
             return { isAdmin: user?.isAdmin === true, isTester: user?.isTester === true };
         },
     });
+    undo.push(() => ws.close());
 
     peers.onEnd = (peer, reason) => {
         // Removing the peer closed its transports, which stops the media; this tells
@@ -209,6 +235,8 @@ export async function start(env = process.env) {
         registry: wsRegistry, peers, sfu, db, auth, log, hooks, ws, applyForceMute, guided,
     });
 
+    // Before loadAll: a module that fails to load can leave the ones before it running.
+    undo.push(() => moduleHost.stopAll());
     moduleHost.discover(path.join(import.meta.dirname, 'modules'));
     await moduleHost.loadAll();
 

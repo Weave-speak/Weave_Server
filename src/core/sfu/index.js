@@ -255,105 +255,123 @@ export async function createSfu({ config, log, hooks }) {
     }
 
     const workers = [];
+    // A worker whose setup fails below (its port taken, most often) is not in `workers` yet,
+    // so it is held here until it is: a failed start has to close it too.
+    let starting = null;
 
-    for (let index = 0; index < config.sfuWorkers; index += 1) {
-        const port = config.mediaPort + index;
+    try {
+        for (let index = 0; index < config.sfuWorkers; index += 1) {
+            const port = config.mediaPort + index;
 
-        const worker = await mediasoup.createWorker({
-            // Tags select SUBSYSTEM, level selects SEVERITY, and the two have to agree:
-            // the bandwidth and score tags below emit at debug, so adding them without a
-            // level to match would have produced nothing at all and looked like they did
-            // not work. Hence the separate knob — the worker is far chattier than the
-            // rest of the server and should not be dragged up by WEAVE_LOG_LEVEL.
-            logLevel: config.sfuLogLevel,
-            logTags: [
-                'info', 'ice', 'dtls', 'rtp', 'srtp', 'rtcp',
-                // Why a picture is bad, rather than only that it is: 'bwe' is the
-                // bandwidth estimate, 'score' the per-stream quality, 'simulcast'/'svc'
-                // which layer a viewer is actually being given.
-                'bwe', 'score', 'simulcast', 'svc', 'rtx',
-            ],
-        });
+            const worker = await mediasoup.createWorker({
+                // Tags select SUBSYSTEM, level selects SEVERITY, and the two have to agree:
+                // the bandwidth and score tags below emit at debug, so adding them without a
+                // level to match would have produced nothing at all and looked like they did
+                // not work. Hence the separate knob — the worker is far chattier than the
+                // rest of the server and should not be dragged up by WEAVE_LOG_LEVEL.
+                logLevel: config.sfuLogLevel,
+                logTags: [
+                    'info', 'ice', 'dtls', 'rtp', 'srtp', 'rtcp',
+                    // Why a picture is bad, rather than only that it is: 'bwe' is the
+                    // bandwidth estimate, 'score' the per-stream quality, 'simulcast'/'svc'
+                    // which layer a viewer is actually being given.
+                    'bwe', 'score', 'simulcast', 'svc', 'rtx',
+                ],
+            });
 
-        // A dead worker means every call it was carrying is gone. There is no recovering
-        // the media state, so fail loudly and let the service manager restart us rather
-        // than limping along serving silence.
-        worker.on('died', (err) => {
-            sfuLog.fatal({ evt: 'sfu.worker_died', index, err },
-                `mediasoup worker ${index} died; exiting so the service manager restarts us`);
-            process.exit(1);
-        });
+            // A dead worker means every call it was carrying is gone. There is no recovering
+            // the media state, so fail loudly and let the service manager restart us rather
+            // than limping along serving silence.
+            worker.on('died', (err) => {
+                sfuLog.fatal({ evt: 'sfu.worker_died', index, err },
+                    `mediasoup worker ${index} died; exiting so the service manager restarts us`);
+                process.exit(1);
+            });
 
-        // Bind to the address this machine is really reachable on, not the wildcard.
-        //
-        // `exposeInternalIp` advertises the BIND address as a second candidate, for
-        // clients on the same network as the server. Bound to '0.0.0.0' it did exactly
-        // that — and advertised the literal string "0.0.0.0", an address nothing can ever
-        // connect to. Every client wasted an ICE check on it, and clients on the SAME LAN
-        // as the server were left with no local candidate at all: their only path was out
-        // to the announced public address and back in through the router, which many
-        // consumer routers cannot do (NAT hairpinning). When that router also cannot
-        // hairpin, ICE finds no working path whatsoever and the call connects, shows
-        // everyone present, and carries no audio in either direction.
-        const bindIp = localAddress ?? '0.0.0.0';
-        const exposeInternalIp = bindIp !== '0.0.0.0';
+            // Bind to the address this machine is really reachable on, not the wildcard.
+            //
+            // `exposeInternalIp` advertises the BIND address as a second candidate, for
+            // clients on the same network as the server. Bound to '0.0.0.0' it did exactly
+            // that — and advertised the literal string "0.0.0.0", an address nothing can ever
+            // connect to. Every client wasted an ICE check on it, and clients on the SAME LAN
+            // as the server were left with no local candidate at all: their only path was out
+            // to the announced public address and back in through the router, which many
+            // consumer routers cannot do (NAT hairpinning). When that router also cannot
+            // hairpin, ICE finds no working path whatsoever and the call connects, shows
+            // everyone present, and carries no audio in either direction.
+            starting = worker;
 
-        const listenInfos = [
-            {
-                protocol: 'udp',
-                ip: bindIp,
-                announcedAddress,
-                port,
-                exposeInternalIp,
-                ...SOCKET_BUFFERS,
-            },
-            {
-                // Same port number on TCP. This is the fallback for networks that block
-                // UDP outright, and it costs one extra firewall rule rather than a
-                // separate port to remember.
-                protocol: 'tcp',
-                ip: bindIp,
-                announcedAddress,
-                port,
-                exposeInternalIp,
-                ...SOCKET_BUFFERS,
-            },
-        ];
+            const bindIp = localAddress ?? '0.0.0.0';
+            const exposeInternalIp = bindIp !== '0.0.0.0';
 
-        const webRtcServer = await worker.createWebRtcServer({ listenInfos });
-        const router = await worker.createRouter({
-            mediaCodecs: mediaCodecs({ opusBitrate: config.opusBitrate }),
-        });
+            const listenInfos = [
+                {
+                    protocol: 'udp',
+                    ip: bindIp,
+                    announcedAddress,
+                    port,
+                    exposeInternalIp,
+                    ...SOCKET_BUFFERS,
+                },
+                {
+                    // Same port number on TCP. This is the fallback for networks that block
+                    // UDP outright, and it costs one extra firewall rule rather than a
+                    // separate port to remember.
+                    protocol: 'tcp',
+                    ip: bindIp,
+                    announcedAddress,
+                    port,
+                    exposeInternalIp,
+                    ...SOCKET_BUFFERS,
+                },
+            ];
 
-        // Real per-packet audio levels, straight off the RTP stream. This is a
-        // server-side measurement, so nothing depends on trusting a client to report
-        // honestly about itself, and muting genuinely pauses the producer so silence
-        // needs no special case.
-        //
-        // maxEntries is load-bearing rather than tuning: mediasoup defaults it to 1, and
-        // at 1 the observer reports only the single loudest speaker per interval and
-        // misses everyone else's activity entirely.
-        const audioObserver = await router.createAudioLevelObserver({
-            maxEntries: 32,
-            // Louder than mediasoup's -80 default so a quiet room is not "activity".
-            threshold: -65,
-            interval: 2000,
-        });
+            const webRtcServer = await worker.createWebRtcServer({ listenInfos });
+            const router = await worker.createRouter({
+                mediaCodecs: mediaCodecs({ opusBitrate: config.opusBitrate }),
+            });
 
-        audioObserver.on('volumes', (volumes) => {
-            for (const { producer, volume } of volumes) {
-                hooks?.emit('mic:activity', {
-                    cid: producer.appData?.cid,
-                    userId: producer.appData?.userId,
-                    producerId: producer.id,
-                    volume,
-                });
-            }
-        });
+            // Real per-packet audio levels, straight off the RTP stream. This is a
+            // server-side measurement, so nothing depends on trusting a client to report
+            // honestly about itself, and muting genuinely pauses the producer so silence
+            // needs no special case.
+            //
+            // maxEntries is load-bearing rather than tuning: mediasoup defaults it to 1, and
+            // at 1 the observer reports only the single loudest speaker per interval and
+            // misses everyone else's activity entirely.
+            const audioObserver = await router.createAudioLevelObserver({
+                maxEntries: 32,
+                // Louder than mediasoup's -80 default so a quiet room is not "activity".
+                threshold: -65,
+                interval: 2000,
+            });
 
-        workers.push({ index, port, worker, webRtcServer, router, audioObserver, channels: new Set() });
-        sfuLog.info({ evt: 'sfu.worker_ready', index, port, pid: worker.pid },
-            `mediasoup worker ${index} listening on UDP+TCP ${port}`);
+            audioObserver.on('volumes', (volumes) => {
+                for (const { producer, volume } of volumes) {
+                    hooks?.emit('mic:activity', {
+                        cid: producer.appData?.cid,
+                        userId: producer.appData?.userId,
+                        producerId: producer.id,
+                        volume,
+                    });
+                }
+            });
+
+            workers.push({ index, port, worker, webRtcServer, router, audioObserver, channels: new Set() });
+            starting = null;
+            sfuLog.info({ evt: 'sfu.worker_ready', index, port, pid: worker.pid },
+                `mediasoup worker ${index} listening on UDP+TCP ${port}`);
+        }
+    } catch (err) {
+        // A mediasoup worker is a child process: one left running keeps this process alive
+        // for good. Before this, a start that found its media port taken left its worker
+        // behind, and a test that retried with fresh ports then never exited.
+        for (const worker of [...workers.map((w) => w.worker), starting]) {
+            if (!worker) continue;
+            worker.removeAllListeners('died');
+            worker.close();
+        }
+        throw err;
     }
 
     // Which worker serves which channel. Everyone in a channel MUST share a router,
