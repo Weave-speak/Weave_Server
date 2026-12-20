@@ -30,10 +30,25 @@ const COLUMNS = `
     private, created_by AS createdBy, last_occupied_at AS lastOccupiedAt, system
 `;
 
-const toChannel = (row) => (row ? {
+/**
+ * Whether private rooms may carry text at all. Off unless an administrator turns it on.
+ *
+ * Even then nothing said in one is ever stored: text-chat relays it to the room's members
+ * and forgets it. The switch lives in core rather than in that module because the secrecy of
+ * a private room does, and a module must not be able to loosen it by being reloaded.
+ */
+export const PRIVATE_TEXT_SETTING = 'core.privateRoomText';
+
+/** Asked of the database each time, so every reader agrees the moment it is changed. */
+const privateTextOn = (db) =>
+    db.prepare('SELECT value FROM settings WHERE key = ?').get(PRIVATE_TEXT_SETTING)?.value === 'true';
+
+const toChannel = (row, privateText = false) => (row ? {
     ...row,
     allowVoice: row.allowVoice === 1,
-    allowText: row.allowText === 1,
+    // A private room's stored flag is always 0; whether it takes text is the server's rule.
+    // Never a system room: a direct call already has a conversation beside it.
+    allowText: row.private === 1 ? privateText && row.system !== 1 : row.allowText === 1,
     allowVideo: row.allowVideo === 1,
     isDefault: row.isDefault === 1,
     private: row.private === 1,
@@ -90,8 +105,9 @@ export function createChannel(db, {
     if (!KINDS.includes(kind)) {
         throw new ChannelError(`Channel kind must be one of: ${KINDS.join(', ')}`, 'kind');
     }
-    // No text in private rooms is a RULE, not a default: the occupants are the secret,
-    // and a searchable transcript would out-live and out-leak any roster.
+    // No STORED text in private rooms is a RULE, not a default: the occupants are the
+    // secret, and a searchable transcript would out-live and out-leak any roster. Where an
+    // administrator allows unsaved text (PRIVATE_TEXT_SETTING), toChannel says so instead.
     const text = isPrivate ? false : allowText;
 
     const id = crypto.randomUUID();
@@ -124,11 +140,14 @@ export function createChannel(db, {
 }
 
 export function getChannel(db, id) {
-    return toChannel(db.prepare(`SELECT ${COLUMNS} FROM channels WHERE id = ?`).get(id));
+    const row = db.prepare(`SELECT ${COLUMNS} FROM channels WHERE id = ?`).get(id);
+    return toChannel(row, row?.private === 1 && privateTextOn(db));
 }
 
 export function listChannels(db) {
-    return db.prepare(`SELECT ${COLUMNS} FROM channels ORDER BY position, name`).all().map(toChannel);
+    const privateText = privateTextOn(db);
+    return db.prepare(`SELECT ${COLUMNS} FROM channels ORDER BY position, name`).all()
+        .map((row) => toChannel(row, privateText));
 }
 
 /** Whether this user may know what happens inside this channel. */
@@ -144,6 +163,12 @@ export function addMember(db, channelId, userId, addedBy = null) {
         VALUES (?, ?, ?, ?)`).run(channelId, userId, addedBy, Date.now());
 }
 
+/** The accounts a private room's frames may reach. */
+export function memberIds(db, channelId) {
+    return new Set(db.prepare('SELECT user_id AS id FROM channel_members WHERE channel_id = ?')
+        .all(channelId).map((r) => r.id));
+}
+
 export function listMembers(db, channelId) {
     return db.prepare(`
         SELECT u.id, u.username, u.display_name AS displayName
@@ -151,12 +176,19 @@ export function listMembers(db, channelId) {
         WHERE m.channel_id = ? ORDER BY u.username`).all(channelId);
 }
 
+const inRoomView = (channel, member) => ({
+    ...channel,
+    member,
+    // Whether a room takes text is a question about being in it.
+    allowText: channel.allowText && member,
+});
+
 /**
  * The channels THIS user may see, with a membership flag on the private ones.
  *
  * A private room is listed for everyone — a locked door people can see beats a secret
  * corridor — but its name and lock are ALL a non-member gets: the occupant secrecy is
- * enforced where the roster is broadcast, and text is off in private rooms entirely.
+ * enforced where the roster is broadcast, and anything said inside goes to members only.
  */
 export function visibleChannels(db, userId) {
     return listChannels(db)
@@ -164,7 +196,7 @@ export function visibleChannels(db, userId) {
         // sidebar — including its own participants', whose client knows it another way.
         .filter((c) => !c.system)
         .map((c) => (c.private
-            ? { ...c, member: isMember(db, c.id, userId) }
+            ? inRoomView(c, isMember(db, c.id, userId))
             : c));
 }
 
@@ -191,7 +223,9 @@ export function updateChannel(db, id, changes) {
         kind: changes.kind !== undefined ? changes.kind : current.kind,
         position: changes.position !== undefined ? Number(changes.position) : current.position,
         allowVoice: changes.allowVoice !== undefined ? !!changes.allowVoice : current.allowVoice,
-        allowText: changes.allowText !== undefined ? !!changes.allowText : current.allowText,
+        // Never stored for a private room, whatever was asked: see createChannel.
+        allowText: current.private ? false
+            : changes.allowText !== undefined ? !!changes.allowText : current.allowText,
         allowVideo: changes.allowVideo !== undefined ? !!changes.allowVideo : current.allowVideo,
         isDefault: changes.isDefault !== undefined ? !!changes.isDefault : current.isDefault,
     };

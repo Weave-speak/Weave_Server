@@ -65,6 +65,33 @@ export function announceProfile({ peers, ws }, user) {
     });
 }
 
+/**
+ * The id from the URL is never trusted to be a path.
+ *
+ * It is matched against the shape this server generates — a UUID and one of the extensions
+ * it stores — and the result is then checked for containment anyway, because that invariant
+ * is always one refactor away from being untrue.
+ */
+export function resolveAvatar(dir, id) {
+    if (!/^[0-9a-f-]{36}\.(png|jpg|gif|webp)$/i.test(String(id ?? ''))) return null;
+    const full = path.resolve(dir, id);
+    if (!full.startsWith(path.resolve(dir) + path.sep) || !fs.existsSync(full)) return null;
+    const ext = path.extname(full).slice(1).toLowerCase();
+    const mime = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[ext];
+    return mime ? { path: full, mime } : null;
+}
+
+export function sendAvatar(res, file, cacheControl) {
+    res.writeHead(200, {
+        'Content-Type': file.mime,
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': cacheControl,
+        // Belt and braces against a file that is a valid image AND valid HTML.
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+    });
+    fs.createReadStream(file.path).pipe(res);
+}
+
 export function registerProfileRoutes({ router, db, config, log, peers, ws }) {
     const dir = config.avatarsDir;
     fs.mkdirSync(dir, { recursive: true });
@@ -181,38 +208,14 @@ export function registerProfileRoutes({ router, db, config, log, peers, ws }) {
      * URL can never change and it caches forever.
      */
     router.register('core', 'GET', '/api/avatars/:id', ({ params, res }) => {
-        const file = resolveAvatar(params.id);
+        const file = resolveAvatar(dir, params.id);
         if (!file) throw new HttpError(404, 'No such picture.');
-
-        res.writeHead(200, {
-            'Content-Type': file.mime,
-            'X-Content-Type-Options': 'nosniff',
-            'Cache-Control': 'private, max-age=31536000, immutable',
-            // Belt and braces against a file that is a valid image AND valid HTML.
-            'Content-Security-Policy': "default-src 'none'; sandbox",
-        });
-        fs.createReadStream(file.path).pipe(res);
+        sendAvatar(res, file, 'private, max-age=31536000, immutable');
     });
-
-    /**
-     * The id from the URL is never trusted to be a path.
-     *
-     * It is matched against the shape this server generates — a UUID and one of the
-     * extensions it stores — and the result is then checked for containment anyway,
-     * because that invariant is always one refactor away from being untrue.
-     */
-    function resolveAvatar(id) {
-        if (!/^[0-9a-f-]{36}\.(png|jpg|gif|webp)$/i.test(String(id ?? ''))) return null;
-        const full = path.resolve(dir, id);
-        if (!full.startsWith(path.resolve(dir) + path.sep) || !fs.existsSync(full)) return null;
-        const ext = path.extname(full).slice(1).toLowerCase();
-        const mime = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[ext];
-        return mime ? { path: full, mime } : null;
-    }
 
     /** Best effort. A picture that outlives its account costs kilobytes, not correctness. */
     function removeAvatarFile(id) {
-        const file = id ? resolveAvatar(id) : null;
+        const file = id ? resolveAvatar(dir, id) : null;
         if (!file) return;
         try {
             fs.unlinkSync(file.path);

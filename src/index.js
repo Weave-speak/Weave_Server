@@ -25,8 +25,9 @@ import { watchAnnouncedAddress } from './core/sfu/address-watch.js';
 import { watchRoomMedia } from './core/sfu/media-reconcile.js';
 import { createEnforcer } from './core/moderation/enforce.js';
 import { watchMuteExpiry } from './core/moderation/sweep.js';
-import { ensureDefaults, listChannels, visibleChannels } from './core/channels/index.js';
+import { ensureDefaults, listChannels, visibleChannels, PRIVATE_TEXT_SETTING } from './core/channels/index.js';
 import { registerCoreRoutes } from './core/http/routes/index.js';
+import { ONLINE_LIST_SETTING } from './core/http/routes/online.js';
 import { createSfu } from './core/sfu/index.js';
 import { createPush } from './core/push/index.js';
 import { createGuided } from './core/guided/index.js';
@@ -72,6 +73,18 @@ export async function start(env = process.env) {
 
     // ── Core services ────────────────────────────────────────────────────────
     const settings = new Settings(db, log);
+    // Core's own switches, beside the modules' in the admin panel. Both loosen something the
+    // server otherwise keeps to itself, so both start off.
+    settings.define(PRIVATE_TEXT_SETTING, {
+        type: 'boolean',
+        label: 'Allow unsaved text chat in private rooms',
+        help: 'Messages reach the room\'s members only and are never stored, so there is no history to read later.',
+    }, false);
+    settings.define(ONLINE_LIST_SETTING, {
+        type: 'boolean',
+        label: 'Show who is online before sign-in',
+        help: 'Lets a sign-in page list the display names and pictures of people who are connected. Anybody who can open the page can see it.',
+    }, false);
     const hooks = new HookBus(log);
     const router = new Router(log);
     const wsRegistry = new WsRegistry(log);
@@ -148,6 +161,8 @@ export async function start(env = process.env) {
             instance: { name: config.instanceName, registration: 'invite_only' },
             features: [
                 ...CORE_FEATURES,
+                // Said before anybody signs in, so a sign-in page knows whether to ask.
+                ...(settings.get(ONLINE_LIST_SETTING) === true ? ['online.public'] : []),
                 ...moduleHost.enabled.map((id) => `module.${id}`),
                 // A module may announce finer-grained capabilities, so a client can ask
                 // "does this server broadcast chat anywhere" instead of guessing from

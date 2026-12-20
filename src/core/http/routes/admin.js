@@ -12,7 +12,7 @@
 // cannot be used to set a password hash directly and sidestep argon2.
 
 import { HttpError } from '../server.js';
-import { ensureDefaults } from '../../channels/index.js';
+import { ensureDefaults, PRIVATE_TEXT_SETTING } from '../../channels/index.js';
 import fs from 'node:fs';
 import { listUsers, getUserById, setPassword, updateProfile, UserError } from '../../users/index.js';
 import { announceProfile } from './profile.js';
@@ -72,7 +72,9 @@ const stripSecrets = (row) => {
     return out;
 };
 
-export function registerAdminRoutes({ router, db, config, log, moduleHost, peers, sfu, auth, ws, setup }) {
+export function registerAdminRoutes({
+    router, db, config, log, moduleHost, peers, sfu, auth, ws, setup, announceChannels,
+}) {
     /** Close every live socket an account holds — the server-side half of a kick. */
     const kickUser = (userId, code = 4003, reason = 'account changed') =>
         peers?.closeForUser?.(userId, { code, reason }) ?? 0;
@@ -495,6 +497,8 @@ export function registerAdminRoutes({ router, db, config, log, moduleHost, peers
             changed.push(key);
         }
         audit(session, 'ADMIN_SETTINGS', null, changed.join(','));
+        // This one changes what every client's channel list says about private rooms.
+        if (changed.includes(PRIVATE_TEXT_SETTING)) announceChannels?.();
         json(200, { ok: true, changed });
     }, { maxBytes: 20_000 });
 }

@@ -14,7 +14,7 @@ import { hash as argonHash } from '@node-rs/argon2';
 import { RateLimiterMemory } from 'rate-limiter-flexible';
 import { HttpError } from '../server.js';
 import {
-    createUser, verifyPassword, verifyRecovery, setPassword, setSecurityQuestion,
+    createUser, verifyPassword, verifyRecovery, setPassword, setRecovery, setSecurityQuestion,
     UserError, getUserById, touchLastSeen, normalise,
     validateUsername, validateDisplayName, validatePassword, validateRecovery,
     validateQuestionId, validateSecurityAnswer, recoveryQuestionFor, securityQuestionOf,
@@ -234,12 +234,21 @@ export function registerAuthRoutes({ router, db, log, auth, setup, settings, pee
             throw new HttpError(401, 'That answer is not correct.');
         }
 
+        // A new passphrase may come with the new password: somebody who has just had to dig
+        // the old one out is exactly who wants to replace it. Both are checked before either
+        // is written, so a phrase that is too short cannot leave half of a reset behind.
+        const newPhrase = body?.newRecoveryPhrase;
+        const withPhrase = newPhrase !== undefined && newPhrase !== null && newPhrase !== '';
         try {
-            await setPassword(db, user.id, body?.newPassword);
+            validatePassword(body?.newPassword);
+            if (withPhrase) validateRecovery(newPhrase);
         } catch (err) {
-            if (err instanceof UserError) throw new HttpError(400, err.message, { field: err.field });
-            throw err;
+            if (!(err instanceof UserError)) throw err;
+            const field = err.field === 'recoveryPhrase' ? 'newRecoveryPhrase' : err.field;
+            throw new HttpError(400, err.message, { field });
         }
+        await setPassword(db, user.id, body.newPassword);
+        if (withPhrase) await setRecovery(db, user.id, newPhrase);
 
         // Anyone already signed in as this account is signed out: if the password needed
         // recovering, existing sessions are exactly what you want gone.
@@ -385,6 +394,38 @@ export function registerAuthRoutes({ router, db, log, auth, setup, settings, pee
             `${session.username} changed their security question`);
 
         json(200, { ok: true, question: securityQuestionOf(db, session.userId) });
+    }, { maxBytes: 4_000 });
+
+    // The other way to get back in: a phrase of your own rather than an answer to a question.
+    // Setting one replaces whichever of the two the account had.
+    router.register('core', 'PUT', '/api/me/recovery-phrase', async ({ body, ip, session, json }) => {
+        // For the reason the security question gives: this is what resets the password.
+        if (session.kind !== 'client') {
+            throw new HttpError(403, 'Change your secret phrase from the Weave app.');
+        }
+
+        const keys = [ip, `u:${session.username}`];
+        await assertNotThrottled(limiters.changePassword, keys);
+        const verified = await verifyPassword(db, session.username, String(body?.currentPassword ?? ''));
+        if (!verified) {
+            await penalise(limiters.changePassword, keys);
+            throw new HttpError(401, 'That password is not correct.', { field: 'currentPassword' });
+        }
+
+        try {
+            await setRecovery(db, session.userId, body?.recoveryPhrase);
+        } catch (err) {
+            if (err instanceof UserError) throw new HttpError(400, err.message, { field: err.field });
+            throw err;
+        }
+
+        writeAudit(db, {
+            actorId: session.userId, action: 'SELF_RECOVERY_CHANGE', target: session.username,
+        });
+        log.warn({ evt: 'auth.recovery_phrase_changed', user: session.username },
+            `${session.username} changed their recovery phrase`);
+
+        json(200, { ok: true });
     }, { maxBytes: 4_000 });
 
     // Which question this account uses, answered truthfully because it is answering to the

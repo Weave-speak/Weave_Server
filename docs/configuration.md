@@ -167,6 +167,23 @@ A release built with `scripts/build-release.sh --web <dir>` carries its own copy
 only needs setting to use a different one. From a source checkout, `/` answers 404 until it
 is set. Browsers allow the microphone only over HTTPS (or on `localhost`).
 
+The client does not have to be the one from Weave_Client. Any build with an `index.html` and
+a flat `assets/` folder works, as long as it speaks this server's protocol and keeps to the
+page's security policy: scripts, styles and fonts come from the server itself, and inline
+scripts do not run. Files under `assets/` are cached for good, so their names should change
+when their contents do.
+
+## Settings in the admin console
+
+These are switched in the admin console under **Settings → core**, not in the environment, and
+take effect at once. Both start off, because each gives away something the server otherwise
+keeps to itself.
+
+| Setting | What it does |
+|---|---|
+| Allow unsaved text chat in private rooms | Members of a private room can type to each other. Messages go to members only and are never stored. Clients see it as `allowText` on the room. |
+| Show who is online before sign-in | `GET /api/online` answers without a sign-in, with the display names and pictures of people who are connected. While it is off the route does not exist. Advertised to clients as `online.public`. |
+
 ## The guided phone app
 
 ### `WEAVE_GUIDED_WEB_DIR`

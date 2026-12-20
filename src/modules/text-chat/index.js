@@ -9,7 +9,7 @@
 // previous server did it, which tied behaviour to a name someone might rename.
 
 import crypto from 'node:crypto';
-import { getChannel, listChannels } from '../../core/channels/index.js';
+import { getChannel, listChannels, isMember, memberIds } from '../../core/channels/index.js';
 import { HOOKS } from '../../core/hooks/index.js';
 import { cleanAttachment } from '../../core/media/attachment.js';
 
@@ -106,6 +106,16 @@ export function register(ctx) {
         LIMIT ?
     `);
 
+    /**
+     * Which sockets may hear something said in this channel: everybody for a public one,
+     * members only for a private one. Undefined means "everybody" to broadcast().
+     */
+    const audience = (channel) => {
+        if (!channel.private) return undefined;
+        const members = memberIds(db, channel.id);
+        return (sock) => members.has(ctx.peers.get(sock.cid)?.userId);
+    };
+
     // ── sending ──────────────────────────────────────────────────────────────
     ctx.ws.on('send', ({ ws, msg, send, fail, broadcast }) => {
         const peer = ctx.peers.get(ws.cid);
@@ -120,6 +130,9 @@ export function register(ctx) {
         if (!channel) return fail(ws, 'no_channel', 'No such channel.');
         if (!channel.allowText) {
             return fail(ws, 'text_not_allowed', `Text chat is not enabled in ${channel.name}.`);
+        }
+        if (channel.private && !isMember(db, channel.id, peer.userId)) {
+            return fail(ws, 'not_a_member', `${channel.name} is private — a member has to add you.`);
         }
 
         const limit = ctx.settings.get('maxLength');
@@ -149,6 +162,11 @@ export function register(ctx) {
         // means a renamed account never retroactively changes who was addressed.
         const mentioned = resolveMentions(body);
 
+        // What is said in a private room is relayed and forgotten: no row, no mention, no
+        // history to page back through. `unsaved` says so to the client, which is the only
+        // place the conversation exists.
+        if (channel.private) record.unsaved = true;
+
         const writeAll = db.transaction(() => {
             insert.run(record.id, record.channelId, record.userId,
                 record.authorName, record.avatar, record.body, record.createdAt,
@@ -157,14 +175,14 @@ export function register(ctx) {
                 insertMention.run(record.id, record.channelId, user.id, record.createdAt);
             }
         });
-        writeAll();
+        if (!channel.private) writeAll();
         record.mentions = mentioned.map((u) => u.username);
 
         send('accepted', { id: record.id, createdAt: record.createdAt });
         // Everyone signed in hears about it, wherever they stand: the badge on a channel
-        // you are not looking at is made of exactly these frames. Private channels carry
-        // no text at all, so there is nothing here to scope.
-        broadcast('message', { message: record });
+        // you are not looking at is made of exactly these frames. A private room's go to
+        // its members and nobody else.
+        broadcast('message', { message: record }, audience(channel));
 
         ctx.hooks.emit(HOOKS.MESSAGE_SEND, { peer, channel, message: record });
     });
@@ -201,18 +219,21 @@ export function register(ctx) {
         const peer = ctx.peers.get(ws.cid);
         if (!peer) return;
         const channel = getChannel(db, msg.channelId);
-        if (!channel?.allowText || channel.private) return;
+        if (!channel?.allowText) return;
+        if (channel.private && !isMember(db, channel.id, peer.userId)) return;
         const now = Date.now();
         if (now - (lastTyping.get(ws.cid) ?? 0) < 4_000) return;
         lastTyping.set(ws.cid, now);
+        const hears = audience(channel);
         broadcast('typing', { channelId: channel.id, username: peer.username },
-            (sock) => sock.cid !== ws.cid);
+            (sock) => sock.cid !== ws.cid && (!hears || hears(sock)));
     });
 
     ctx.http.route('GET', '/api/chat/reads', ({ session, json }) => {
         const markers = new Map(readsOf.all(session.userId).map((r) => [r.channelId, r]));
         const channels = listChannels(db)
-            .filter((c) => c.allowText)
+            // Nothing in a private room is stored, so there is nothing in one to have missed.
+            .filter((c) => c.allowText && !c.private)
             .map((c) => {
                 const mark = markers.get(c.id) ?? null;
                 const afterSeq = mark?.lastSeq ?? 0;

@@ -8,6 +8,23 @@ Write entries for the people running and using Weave, not only for developers. (
 version of this note said the server serves these to clients through `GET /api/changelog`;
 no such route was ever built, and the client now shows its own release notes instead.)
 
+## [Unreleased]
+
+### Added
+- **Text chat in private rooms, without a record.** An administrator can now allow it under
+  **Settings → core → Allow unsaved text chat in private rooms**. Messages, typing and
+  `/roll` reach the room's members and nobody else, and nothing said is written to the
+  database: there is no history to scroll back to, for anybody. Off by default, so private
+  rooms stay voice-only until you decide otherwise. A picture sent in one is an ordinary
+  upload and is deleted with the rest, after your upload retention period.
+- **Who is online, before signing in.** **Settings → core → Show who is online before
+  sign-in** lets a sign-in page list the display names and pictures of people who are
+  connected (`GET /api/online`). Off by default, because it names people to anybody who can
+  open the page. Usernames, rooms and guided accounts are never included.
+- **A new secret phrase whenever you want one.** It can be set while resetting a password
+  (`newRecoveryPhrase` on `POST /api/auth/recover`), or from inside an account with the
+  current password (`PUT /api/me/recovery-phrase`).
+
 ## [0.1.45] - 2026-12-19
 
 ### Added

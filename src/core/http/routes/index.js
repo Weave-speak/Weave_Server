@@ -7,6 +7,7 @@ import { HttpError } from '../server.js';
 import { registerAuthRoutes } from './auth.js';
 import { registerAdminRoutes } from './admin.js';
 import { registerProfileRoutes } from './profile.js';
+import { registerOnlineRoutes } from './online.js';
 import { registerAdminStatic } from '../static.js';
 import { registerInvitePage } from './invite-page.js';
 import { registerPushRoutes } from './push.js';
@@ -41,8 +42,9 @@ export function registerCoreRoutes(deps) {
     };
 
     registerAuthRoutes(deps);
-    registerAdminRoutes(deps);
+    registerAdminRoutes({ ...deps, announceChannels });
     registerProfileRoutes(deps);
+    registerOnlineRoutes(deps);
     registerAdminStatic(deps);
     registerInvitePage(deps);
     registerPushRoutes(deps);

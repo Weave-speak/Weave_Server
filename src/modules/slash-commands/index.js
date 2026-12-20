@@ -14,7 +14,7 @@
 // arriving; it is seen by whoever is there, and history is for what people said.
 
 import crypto from 'node:crypto';
-import { getChannel } from '../../core/channels/index.js';
+import { getChannel, isMember, memberIds } from '../../core/channels/index.js';
 
 /** Guards against a request that would produce an absurd number and no useful outcome. */
 const ROLL_MAX = 1_000_000_000;
@@ -91,14 +91,17 @@ export function register(ctx) {
         // meaning, the room the person stands in, so older clients are unchanged.
         //
         // A named channel must take text, because a result is said where text is said.
-        // That also keeps private rooms out of it: they never carry text, so broadcasting
-        // a result for any channel that passes this cannot leak who is in one.
+        // A private room only passes where the server allows text in them, and then only for
+        // a member; its result goes to members alone, or it would leak who is in there.
         let target = null;
         if (msg.channelId != null) {
             target = getChannel(db, String(msg.channelId));
             if (!target) return fail(ws, 'no_channel', 'No such channel.');
             if (!target.allowText) {
                 return fail(ws, 'text_not_allowed', `Commands go where messages do, and ${target.name} has none.`);
+            }
+            if (target.private && !isMember(db, target.id, peer.userId)) {
+                return fail(ws, 'not_a_member', `${target.name} is private — a member has to add you.`);
             }
         } else if (!peer.channelId) {
             // Standing nowhere is not a room. Every roomless reader shares a null channel,
@@ -135,8 +138,10 @@ export function register(ctx) {
         if (target) {
             // Everyone signed in, exactly as a chat message reaches them: a text channel is
             // read from wherever people stand, and each client shows the line only in the
-            // channel it names.
-            broadcast('result', payload);
+            // channel it names. A private room's result stops at its members.
+            const members = target.private ? memberIds(db, target.id) : null;
+            broadcast('result', payload,
+                members ? (sock) => members.has(ctx.peers.get(sock.cid)?.userId) : undefined);
             return;
         }
         broadcast('result', payload, (sock) => {
