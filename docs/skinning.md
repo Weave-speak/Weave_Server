@@ -125,10 +125,26 @@ This list is version 1 of the contract (`partsVersion`).
 | `room-head`, `room-name`, `topic` | the room header |
 | `stage`, `tile` | video |
 | `timeline`, `message`, `typing` | the conversation |
+| `bubble` | a bubble drifting over the conversation (see below) |
+| `badge` | an unread count, on a rail tile or beside a text room |
 | `notice` | voice notices |
 | `composer`, `btn-attach`, `btn-emoji`, `btn-send` | where you type |
 | `widget` | the widget area |
 | `room-background` | the strands behind the conversation |
+
+A `bubble` also carries `data-heading="left"` or `"right"`: the way it is drifting. It changes
+when the bubble bounces off an edge or another bubble, and stays put while somebody holds it.
+A skin that draws something in front of a bubble flips it by that:
+
+```css
+[data-part="bubble"][data-heading]::before { /* faces left */ }
+[data-part="bubble"][data-heading="right"]::before { transform: scaleX(-1); }
+```
+
+Selecting on `[data-heading]` keeps the drawing off clients too old to say which way a bubble
+is going (before Weave Client 0.1.84 and the Android app 1.1.5), rather than showing it facing
+the wrong way half the time. `bubble` and `badge` need those versions too; older ones simply
+show them unskinned.
 
 **Protected parts**: `btn-mute`, `btn-leave`, `btn-settings`, `btn-share` and `btn-camera`
 can be restyled and moved but never hidden, shrunk below 24 px, made see-through or covered.

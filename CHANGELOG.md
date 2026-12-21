@@ -10,6 +10,14 @@ no such route was ever built, and the client now shows its own release notes ins
 
 ## [Unreleased]
 
+## [0.1.49] - 2026-12-21
+
+### Added
+- **Two more parts for skins.** `bubble`, the bubbles drifting over the chat, which also say
+  which way they are drifting, and `badge`, the unread counts. A skin may now hide either.
+  See `docs/skinning.md`; the clients that draw them are Weave Client 0.1.84 and the Android
+  app 1.1.5.
+
 ## [0.1.48] - 2026-12-20
 
 ### Fixed

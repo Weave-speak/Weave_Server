@@ -98,6 +98,11 @@ export const PARTS = Object.freeze({
     tile: 'stage',
     message: 'timeline',
     typing: 'timeline',
+    // A bubble drifting over the chat. It also carries data-heading="left" or "right", the
+    // way it is drifting, so a skin can draw something leading it the right way round.
+    bubble: 'timeline',
+    // An unread count: on a rail tile, and beside a text room in the room list.
+    badge: 'rail and rooms',
     'btn-attach': 'composer',
     'btn-emoji': 'composer',
     'btn-send': 'composer',
