@@ -59,7 +59,8 @@ test('the web client is served at /, re-checked, with its hashed assets cached',
     assert.equal(shell.status, 200);
     assert.match(shell.headers.get('content-type'), /text\/html/);
     assert.equal(shell.headers.get('cache-control'), 'no-cache');
-    assert.match(shell.headers.get('content-security-policy'), /script-src 'self';/);
+    assert.match(shell.headers.get('content-security-policy'), /script-src 'self' 'wasm-unsafe-eval';/,
+        'wasm for the noise suppression, and still no eval and no other origin');
     assert.match(shell.headers.get('permissions-policy'), /microphone=\(self\)/);
 
     const asset = await fetch(`${h.base}/assets/index-abc.js`);

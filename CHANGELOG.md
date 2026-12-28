@@ -10,6 +10,11 @@ no such route was ever built, and the client now shows its own release notes ins
 
 ## [Unreleased]
 
+### Changed
+- **The browser version can run the client's stronger noise suppression.** Its page policy now
+  allows WebAssembly, which is what that is made of. Nothing else is loosened. On an older
+  server the browser version still works and uses the lighter suppression.
+
 ## [0.1.49] - 2026-12-21
 
 ### Added

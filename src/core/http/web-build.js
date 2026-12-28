@@ -34,7 +34,9 @@ const TYPES = {
  */
 const CSP = [
     "default-src 'self'",
-    "script-src 'self'",
+    // wasm for the client's noise suppression (its denoise-worklet.js). Compiling wasm only:
+    // it does not allow eval of script, which stays forbidden.
+    "script-src 'self' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' https: data: blob:",
     "media-src 'self' https: blob:",
