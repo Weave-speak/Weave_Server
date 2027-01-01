@@ -305,3 +305,17 @@ test('a refused pack says every reason, and nothing is stored', async (t) => {
     assert.ok(res.body.detail.problems.length >= 2);
     assert.deepEqual((await h.call('GET', '/api/themes', { token: h.admin })).body.themes, []);
 });
+
+test('a skin may ask for the snow globe and the snowball, and only for what there is', () => {
+    const ok = validateManifest(manifest({ canvas: { scene: 'snow-globe' }, effects: ['snowball', 'snowball'] }));
+    assert.equal(ok.ok, true);
+    assert.equal(ok.manifest.canvas.scene, 'snow-globe');
+    assert.deepEqual(ok.manifest.effects, ['snowball']);
+
+    assert.match(validateManifest(manifest({ canvas: { scene: 'aquarium' } })).errors.join(), /canvas\.scene/);
+    assert.match(validateManifest(manifest({ effects: 'snowball' })).errors.join(), /effects/);
+    const newer = validateManifest(manifest({ effects: ['confetti'] }));
+    assert.equal(newer.ok, true, 'a pack for a newer Weave still has its colours');
+    assert.match(newer.warnings.join(), /confetti/);
+    assert.deepEqual(validateManifest(manifest()).manifest.effects, []);
+});

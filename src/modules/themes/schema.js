@@ -144,6 +144,20 @@ export const TOKENS = Object.freeze({
     ...T('ease', ['ease']),
 });
 
+/** What may be drawn behind the conversation. The first is the built-in look. */
+export const SCENES = Object.freeze(['strands', 'snow-globe']);
+
+/**
+ * Extras the app itself performs, which a skin switches on by name. A skin cannot bring one
+ * of its own: these draw over the whole window, which no pack's script may do.
+ *
+ *   snowball   one hits the screen when Weave opens, and people whose skins both ask for
+ *              this can throw them at each other with /snowball
+ *   frost      ice creeps in from the edges of the window while nobody is at it, and melts
+ *              when they come back
+ */
+export const EFFECTS = Object.freeze(['snowball', 'frost']);
+
 const ID = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
 const FILE = /^[a-z0-9][a-z0-9._-]{0,60}$/i;
 const ICON = /^[a-zA-Z][a-zA-Z0-9]{0,39}$/;
@@ -330,6 +344,20 @@ export function validateManifest(raw, { files = [] } = {}) {
         if (!['on', 'off'].includes(c[flag])) errors.push(`canvas.${flag} must be "on" or "off"`);
         else canvas[flag] = c[flag];
     }
+    if (c.scene != null) {
+        if (!SCENES.includes(c.scene)) errors.push(`canvas.scene must be one of: ${SCENES.join(', ')}`);
+        else canvas.scene = c.scene;
+    }
+
+    // Warned about rather than refused: a pack made for a newer Weave still has its colours.
+    const effects = [];
+    if (raw.effects != null && !Array.isArray(raw.effects)) errors.push('effects must be a list');
+    else {
+        for (const e of raw.effects ?? []) {
+            if (!EFFECTS.includes(e)) warnings.push(`effects names "${String(e).slice(0, 40)}", which this app does not have`);
+            else if (!effects.includes(e)) effects.push(e);
+        }
+    }
 
     const widgets = [];
     for (const w of raw.widgets ?? []) {
@@ -342,7 +370,7 @@ export function validateManifest(raw, { files = [] } = {}) {
 
     const manifest = {
         format: FORMAT, partsVersion: PARTS_VERSION, id: raw.id, name, ...(author ? { author } : {}),
-        scheme, targets: [...new Set(targets)], tokens, layout, hide, canvas, widgets,
+        scheme, targets: [...new Set(targets)], tokens, layout, hide, canvas, effects, widgets,
     };
     return { ok: errors.length === 0, errors, warnings, manifest };
 }

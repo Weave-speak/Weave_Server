@@ -107,5 +107,6 @@ start if one changes underneath it. Add a new migration instead.
 | `diagnostics` | on | Bug reports from the client, with the server's own log attached |
 | `bubbles` | on | Admin-made photo bubbles that drift over the chat, each with its own conversation |
 | `themes` | on | Theme packs and Winamp-style skins (`.weaveskin`) that admins upload and everyone can download, plus the server's default theme. See [skinning.md](skinning.md) |
+| `snowball` | on | Passes a `/snowball` from one person to another, for people whose theme has snowballs. Keeps nothing, and never learns anybody's theme |
 | `sounds` | **off** | Join and leave sounds, and the birthday. Ships with an empty library |
 | `dev-smoke` | **off** | A page that proves audio flows. For verifying a deployment |

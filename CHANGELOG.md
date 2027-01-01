@@ -10,6 +10,17 @@ no such route was ever built, and the client now shows its own release notes ins
 
 ## [Unreleased]
 
+## [0.1.50] - 2027-01-01
+
+### Added
+- **Snowballs.** People using a theme with snowballs in it, such as Winter, can throw one at
+  somebody's screen with `/snowball @name`. It is a new module, **Snowballs**, on by default.
+  The server passes each throw on and keeps nothing. It does not know what theme anybody has:
+  the person's own app decides whether to show it. Nobody can throw more than one every few
+  seconds, and nobody can be hit more often than that either.
+- **Themes can ask for a snow globe** behind the conversation in place of the strands, and for
+  the snowball and for frost while somebody is away. See `scene` and `effects` in `docs/skinning.md`.
+
 ### Changed
 - **The browser version can run the client's stronger noise suppression.** Its page policy now
   allows WebAssembly, which is what that is made of. Nothing else is loosened. On an older

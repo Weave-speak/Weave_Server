@@ -65,7 +65,20 @@ is dropped with a warning. A file whose contents are not what its name says is r
 - **hide**: parts to leave out (see the parts list).
 - **canvas**: the animated background and the speaking strands. `warpHue` and `webHue`
   (0 to 359), `lightness` (-30 to 30), and `loom` / `background` (`on` or `off`).
+  `scene` picks what is drawn behind the conversation: `strands` (Weave's own) or
+  `snow-globe`, a globe with a snowman for everybody online, whose snow lies still until
+  somebody talks. Its light follows the time of day, and its moon the
+  real one.
+- **effects**: a list of extras Weave itself performs. `snowball`: a snowball hits the screen
+  when Weave opens, and people can throw them at each other with `/snowball @name`. A throw is
+  shown only to somebody whose own skin has `snowball` too, and stays until they wipe it off. `frost`: ice creeps in from the
+  edges of the window while nobody is at it, and melts when they come back.
+  Your pack cannot bring effects of its own, because they draw over the whole window.
 - **widgets**: scripts to run in the `widget` region.
+
+`scene` and `effects` need Weave Client 0.1.86 or later and Android app 1.1.7 or later.
+Older ones ignore both and show the rest of the skin. `/snowball` also needs the
+server's `snowball` module, which is on unless an administrator switched it off.
 
 ## Layouts
 
